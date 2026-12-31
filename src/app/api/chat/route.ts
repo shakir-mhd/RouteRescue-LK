@@ -1,8 +1,8 @@
 export const maxDuration = 30;
 export const dynamic = 'force-dynamic';
 
-const MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const;
-const MODEL_TIMEOUT_MS = 12000;
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'] as const;
+const MODEL_TIMEOUT_MS = 10000;
 
 function getSafetyTipFallback(lastUserMessage: string): string | null {
   if (/\b(brakes?|braking)\b/i.test(lastUserMessage)) {
@@ -132,7 +132,7 @@ async function callGeminiModel(
       httpStatus: isTimeout ? 408 : 0,
       googleStatus: isTimeout ? 'TIMEOUT' : 'FETCH_ERROR',
       googleMessage: isTimeout
-        ? 'Request timed out after 12 seconds'
+        ? 'Request timed out after 10 seconds'
         : err?.message || 'Request failed',
     });
     return null;
@@ -162,7 +162,9 @@ export async function POST(req: Request) {
       'CRITICAL RESPONSE RULES:\n' +
       '1. For simple greetings (e.g. "hi", "hello", "how are you"), reply naturally in 1-2 short sentences without long disclaimers.\n' +
       '2. Only provide breakdown safety instructions if the user asks for vehicle help or reports an issue.\n' +
-      '3. Keep all responses clear, complete, and easy to read on a mobile phone (maximum 3 brief bullet points, under 50 words total).';
+      '3. Keep all responses clear, complete, and easy to read on a mobile phone (maximum 3 brief bullet points, under 50 words total).\n' +
+      '4. The only help button in the app is "Report Breakdown & Triage", on the Motorist Dashboard. Never invent other button names, and never say that help has already been sent.\n' +
+      '5. On a highway, advise leaving the vehicle by the side away from traffic if it is safe, and waiting behind the guardrail.';
 
     if (userRole === 'mechanic') {
       systemPrompt =
