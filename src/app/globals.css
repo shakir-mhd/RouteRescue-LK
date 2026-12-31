@@ -8,6 +8,7 @@
 }
 
 :root {
+  color-scheme: dark; /* dark scrollbars and form controls */
   --background: #060913;
   --foreground: #f8fafc;
 }

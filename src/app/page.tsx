@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion as framerMotion } from 'framer-motion';
@@ -9,6 +9,12 @@ import MechanicRobotChat from '@/components/MechanicRobotChat';
 
 export default function LandingPage() {
   const router = useRouter();
+
+  // Password emails sent from the Supabase dashboard open the home page, so pass them on to the right page
+  useEffect(() => {
+    const { hash } = window.location;
+    if (hash.includes('type=recovery')) window.location.replace(`/reset-password${hash}`);
+  }, []);
 
   return (
     <div className="min-h-screen w-full bg-slate-950 text-slate-100 flex flex-col justify-between px-4 py-8 relative overflow-hidden select-none">

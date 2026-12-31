@@ -1,16 +1,25 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { friendlyError, signOut, updatePassword, useAccount } from '@/utils/secureApi';
+import { CircleCheck, KeyRound } from 'lucide-react';
+import { Field, Message, primaryClass } from '@/components/ui';
+import { friendlyError, signOut, updatePassword, useAccount, type AccountRole } from '@/utils/secureApi';
+
+const LOGIN: Record<AccountRole, string> = { driver: '/motorist', garage: '/mechanic', admin: '/admin' };
+
+// Supabase puts the reason in the address when an email link is old or was already used
+const noChanges = () => () => {};
+const linkFailed = () => window.location.hash.includes('error');
 
 export default function ResetPasswordPage() {
   const { account, loading } = useAccount();
+  const badLink = useSyncExternalStore(noChanges, linkFailed, () => false);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [done, setDone] = useState(false);
+  const [loginPage, setLoginPage] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -20,8 +29,8 @@ export default function ResetPasswordPage() {
     setSaving(true);
     try {
       await updatePassword(password);
+      setLoginPage(account?.role ? LOGIN[account.role] : '/');
       await signOut();
-      setDone(true);
     } catch (err) {
       setError(friendlyError(err));
     } finally {
@@ -29,46 +38,45 @@ export default function ResetPasswordPage() {
     }
   };
 
-  const inputClass =
-    'w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-800 text-slate-100 text-sm focus:outline-none focus:border-amber-500';
-
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-        <h1 className="text-xl font-bold text-center">Choose a new password</h1>
-
-        {done ? (
-          <p role="status" className="text-sm text-emerald-400 text-center">Password changed. You can now log in.</p>
+    <main className="flex min-h-dvh items-center justify-center bg-slate-950 p-4 text-slate-100">
+      <div className="w-full max-w-md space-y-5 rounded-3xl border border-slate-800 bg-slate-900/80 p-6 shadow-2xl sm:p-8">
+        {loginPage ? (
+          <div role="status" className="space-y-4 text-center">
+            <CircleCheck size={44} className="mx-auto text-emerald-400" />
+            <h1 className="text-2xl font-bold">Password changed</h1>
+            <p className="text-sm text-slate-300">Use your new password the next time you log in.</p>
+            <Link href={loginPage} className={`${primaryClass} w-full`}>Go to login</Link>
+          </div>
         ) : loading ? (
-          <p className="text-sm text-slate-400 text-center">Checking your link...</p>
-        ) : !account ? (
-          <p role="alert" className="text-sm text-red-300 text-center">
-            This link has expired or was already used. Please ask for a new one from the login page.
-          </p>
+          <p role="status" className="py-8 text-center text-sm text-slate-400">Checking your link...</p>
+        ) : badLink || !account ? (
+          <div className="space-y-4 text-center">
+            <h1 className="text-2xl font-bold">This link does not work</h1>
+            <p role="alert" className="text-sm leading-relaxed text-slate-300">
+              It has expired or was already used. Go to your login page and press &quot;Forgot password?&quot; to get a new link.
+            </p>
+            <div className="flex flex-col gap-3">
+              <Link href="/motorist" className={`${primaryClass} w-full`}>Driver login</Link>
+              <Link href="/mechanic" className={`${primaryClass} w-full`}>Garage login</Link>
+              <Link href="/admin" className="min-h-11 pt-2 text-sm font-semibold text-slate-400 hover:text-slate-200">Admin login</Link>
+            </div>
+          </div>
         ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <label className="block text-xs text-slate-400 space-y-1">
-              <span>New password (at least 8 characters)</span>
-              <input type="password" autoComplete="new-password" required value={password}
-                onChange={(e) => setPassword(e.target.value)} className={inputClass} />
-            </label>
-            <label className="block text-xs text-slate-400 space-y-1">
-              <span>Repeat new password</span>
-              <input type="password" autoComplete="new-password" required value={repeat}
-                onChange={(e) => setRepeat(e.target.value)} className={inputClass} />
-            </label>
-            {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-            <button type="submit" disabled={saving}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 font-bold disabled:opacity-50">
-              {saving ? 'Saving...' : 'Save new password'}
-            </button>
-          </form>
+          <>
+            <div className="text-center">
+              <KeyRound size={40} className="mx-auto mb-3 text-accent-orange" />
+              <h1 className="text-2xl font-bold">Choose a new password</h1>
+              <p className="mt-1 break-words text-sm text-slate-400">For {account.email}</p>
+            </div>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <Field label="New password" hint="At least 8 characters" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Field label="Repeat new password" type="password" autoComplete="new-password" required value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+              {error && <Message kind="error">{error}</Message>}
+              <button type="submit" disabled={saving} className={`${primaryClass} min-h-12 w-full`}>{saving ? 'Saving...' : 'Save new password'}</button>
+            </form>
+          </>
         )}
-
-        <div className="flex justify-center gap-6 text-sm text-amber-400">
-          <Link href="/motorist">Driver login</Link>
-          <Link href="/mechanic">Garage login</Link>
-        </div>
       </div>
     </main>
   );

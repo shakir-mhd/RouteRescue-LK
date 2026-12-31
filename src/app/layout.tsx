@@ -15,6 +15,36 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+// The live site keeps a saved copy, so it opens fast and works with weak internet
+const installApp = `
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js');
+    });
+    // Reload only for an update, never on a first visit while someone is typing
+    let refreshing = !navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (!refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
+  }
+`;
+
+// While developing, saved copies would show old code, so they are removed
+const removeSavedCopies = `
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(async function (saved) {
+      if (saved.length === 0) return;
+      await Promise.all(saved.map(function (s) { return s.unregister(); }));
+      const names = await caches.keys();
+      await Promise.all(names.map(function (n) { return caches.delete(n); }));
+      window.location.reload();
+    });
+  }
+`;
+
 export const viewport: Viewport = {
   themeColor: "#0F172A",
   width: "device-width",
@@ -55,26 +85,7 @@ export default function RootLayout({
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
           crossOrigin=""
         />
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `
-              if ('serviceWorker' in navigator) {
-                window.addEventListener('load', function() {
-                  navigator.serviceWorker.register('/sw.js');
-                });
-
-                // Reload only for an update, never on a first visit while someone is typing
-                let refreshing = !navigator.serviceWorker.controller;
-                navigator.serviceWorker.addEventListener('controllerchange', function() {
-                  if (!refreshing) {
-                    refreshing = true;
-                    window.location.reload();
-                  }
-                });
-              }
-            `,
-          }}
-        />
+        <script dangerouslySetInnerHTML={{ __html: process.env.NODE_ENV === 'production' ? installApp : removeSavedCopies }} />
       </head>
       <body className={`${geistSans.className} bg-slate-950 text-slate-100 min-h-full flex flex-col antialiased`}>
         <PWAInstallBanner />

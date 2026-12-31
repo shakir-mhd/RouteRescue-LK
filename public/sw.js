@@ -1,4 +1,4 @@
-const CACHE_NAME = 'routerescue-lk-cache-v2';
+const CACHE_NAME = 'routerescue-lk-cache-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
@@ -56,19 +56,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-While-Revalidate for static assets
+  // Only keep files whose content never changes under the same name. Everything else always comes fresh.
+  const { origin, pathname } = new URL(event.request.url);
+  const keep = origin === self.location.origin && (pathname.startsWith('/_next/static/') || pathname === '/logo.png');
+  if (!keep) return;
+
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+      if (cachedResponse) return cachedResponse;
+      return fetch(event.request).then((networkResponse) => {
+        if (networkResponse.status === 200) {
           const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
-          });
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseToCache));
         }
         return networkResponse;
       });
-      return cachedResponse || fetchPromise;
     })
   );
 });

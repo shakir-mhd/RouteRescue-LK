@@ -54,6 +54,7 @@ export function Modal({ title, onClose, busy, children }: { title: string; onClo
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    dialog?.scrollTo(0, 0); // the browser may jump down to the first button
     return () => dialog?.close();
   }, []);
 

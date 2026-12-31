@@ -33,7 +33,7 @@ export default function DriverHistory({ requests, reviewedIds, garageName, onClo
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       onClick={onClose}
-      className="fixed inset-0 z-[2000] flex justify-end bg-slate-950/70 backdrop-blur-sm"
+      className="fixed inset-0 z-[2000] flex justify-end bg-slate-950/80"
     >
       <motion.section
         role="dialog"

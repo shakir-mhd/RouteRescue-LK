@@ -119,7 +119,10 @@ export default function LiveTracker({
 
   const stepIndex = STEPS.findIndex((s) => s.id === request.status);
   const mechanic = request.assignedEmployee;
-  const contact = mechanic || (garage && { name: garage.businessName, role: 'Garage', phone: garage.phone });
+  const contacts = [
+    mechanic && { title: 'Mechanic', name: mechanic.name, note: mechanic.role, phone: mechanic.phone },
+    garage && { title: 'Garage', name: garage.businessName, note: 'Ask about your request', phone: garage.phone },
+  ].filter((c) => !!c);
   const price = priceLines(request);
 
   return (
@@ -134,18 +137,24 @@ export default function LiveTracker({
         </p>
       </section>
 
-      {contact && (
-        <section className={`${cardClass} flex items-center justify-between gap-3`}>
-          <div className="min-w-0">
-            <h3 className="truncate text-base font-bold">{contact.name}</h3>
-            <p className="text-sm text-slate-400">{contact.role} · {contact.phone}</p>
-          </div>
-          <a
-            href={`tel:${contact.phone}`}
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-bold text-slate-950 hover:bg-emerald-400"
-          >
-            <Phone size={16} /> Call
-          </a>
+      {contacts.length > 0 && (
+        <section className="divide-y divide-slate-800 rounded-2xl border border-slate-800 bg-slate-900 px-5">
+          {contacts.map((c) => (
+            <div key={c.title} className="flex items-center justify-between gap-3 py-4">
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-bold">{c.name}</h3>
+                <p className="text-sm text-slate-400">{c.note}</p>
+                <p className="text-sm text-slate-300">{c.phone}</p>
+              </div>
+              <a
+                href={`tel:${c.phone}`}
+                aria-label={`Call ${c.title.toLowerCase()}`}
+                className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-bold text-slate-950 hover:bg-emerald-400"
+              >
+                <Phone size={16} /> Call {c.title.toLowerCase()}
+              </a>
+            </div>
+          ))}
         </section>
       )}
 
