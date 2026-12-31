@@ -1,13 +1,18 @@
 export const maxDuration = 30;
 export const dynamic = 'force-dynamic';
 
-const GEMINI_API_KEY =
-  process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-  process.env.GEMINI_API_KEY ||
-  'AQ.Ab8RN6L0R5YjJcrJinWW004z3i9IpB57Vt52A3hhTXpCBam-GA';
-
 export async function POST(req: Request) {
   try {
+    const GEMINI_API_KEY =
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY;
+
+    if (!GEMINI_API_KEY) {
+      return Response.json(
+        { error: 'Rescue AI is unavailable right now.' },
+        { status: 503 }
+      );
+    }
+
     const { messages, userRole } = await req.json();
 
     let systemPrompt =

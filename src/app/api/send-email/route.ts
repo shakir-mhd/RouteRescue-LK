@@ -10,12 +10,12 @@ export async function POST(req: Request) {
     }
 
     const gmailUser = process.env.GMAIL_USER || 'routerescuelk@gmail.com';
-    const gmailPass = process.env.GMAIL_APP_PASSWORD || 'blfm gqvq rmvm qnwx';
+    const gmailPass = process.env.GMAIL_APP_PASSWORD;
     const hostOrigin = process.env.NEXT_PUBLIC_SITE_URL || 'https://route-rescue-lk.vercel.app';
     const callbackLink = `${hostOrigin}/auth/callback?verified=true`;
 
     if (!gmailPass) {
-      console.log(`[SECURITY EMAIL SIMULATED] To: ${toEmail} | Code: ${otpCode}`);
+      console.log(`[SECURITY EMAIL SIMULATED] To: ${toEmail}`);
       return NextResponse.json({
         success: true,
         simulated: true,
