@@ -1,160 +1,138 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Volume2, VolumeX, ShieldAlert, Navigation, LocateFixed } from 'lucide-react';
+import { LocateFixed, ShieldAlert, Volume2, VolumeX } from 'lucide-react';
+import { calculateDistanceKm, type Incident, type Mechanic } from '../utils/store';
+import type { RoadHazard } from '../utils/secureApi';
 
-import { getCancelledIncidentIds } from '../utils/store';
-
-interface Incident {
-  id: string;
-  category: string;
-  lat: number;
-  lng: number;
-  status: string;
-  baseTariff: number;
-  timestamp: string;
-}
-
-interface Mechanic {
-  id: string | number;
-  name: string;
-  businessName?: string;
-  lat: number;
-  lng: number;
-  tier: string;
-  isAvailable?: boolean;
-  pendingLocation?: any;
-}
+const HAZARD_KM = 2;
 
 interface MapDashboardProps {
-  userLocation: [number, number];
-  mapCenter?: [number, number];
-  isBrowsingRegion?: boolean;
-  incidents: Incident[];
+  gpsLocation: [number, number] | null;
+  mapCenter: [number, number];
+  myRequest: Incident | null;
+  hazards: RoadHazard[];
   mechanics: Mechanic[];
   reportMode: boolean;
   reportLocation: [number, number];
   onReportLocationChange: (lat: number, lng: number) => void;
-  onRequestAssistance?: () => void;
-  onLocateMe?: () => void;
-  zoom?: number;
+  onLocateMe: () => void;
+  zoom: number;
 }
 
 const MapInner = dynamic(() => import('./MapInner'), {
   ssr: false,
   loading: () => (
-    <div className="w-full h-full min-h-[450px] flex flex-col items-center justify-center bg-slate-950 text-slate-400 gap-3">
-      <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-accent-orange"></div>
-      <span className="text-xs font-semibold tracking-wider">Loading Safety Radar...</span>
-    </div>
+    <div className="flex h-full w-full items-center justify-center bg-slate-950 text-sm text-slate-400">Loading the map...</div>
   ),
 });
 
+function playBeep(ctx: AudioContext) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.value = 880;
+  gain.gain.setValueAtTime(0.15, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + 0.4);
+}
+
 export default function MapDashboard({
-  userLocation,
+  gpsLocation,
   mapCenter,
-  isBrowsingRegion,
-  incidents,
+  myRequest,
+  hazards,
   mechanics,
   reportMode,
   reportLocation,
   onReportLocationChange,
-  onRequestAssistance,
   onLocateMe,
   zoom,
 }: MapDashboardProps) {
-  const [audioAlertEnabled, setAudioAlertEnabled] = useState(true);
-  const [isNearHazard, setIsNearHazard] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
+  const audioRef = useRef<AudioContext | null>(null);
 
-  // Active hazards filtering
-  const activeIncidents = useMemo(() => {
-    const cancelledIds = getCancelledIncidentIds();
-    return incidents.filter((i) => i.status !== 'Cancelled' && i.status !== 'Resolved' && !cancelledIds.has(String(i.id)));
-  }, [incidents]);
+  const nearHazard =
+    !!gpsLocation && hazards.some((h) => calculateDistanceKm(gpsLocation[0], gpsLocation[1], h.lat, h.lng) <= HAZARD_KM);
 
-  // Check proximity for visual banner warning (Active non-cancelled, non-resolved hazards only)
+  // One beep when the driver enters a hazard area, not again and again
   useEffect(() => {
-    const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-      const R = 6371e3;
-      const phi1 = (lat1 * Math.PI) / 180;
-      const phi2 = (lat2 * Math.PI) / 180;
-      const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
-      const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
-      const a =
-        Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
-        Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
-      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      return R * c;
-    };
+    if (nearHazard && soundOn && audioRef.current) playBeep(audioRef.current);
+  }, [nearHazard, soundOn]);
 
-    let foundNear = false;
-    for (const incident of activeIncidents) {
-      const d = calculateDistance(userLocation[0], userLocation[1], incident.lat, incident.lng);
-      if (d <= 2000) {
-        foundNear = true;
-        break;
-      }
-    }
-    setIsNearHazard(foundNear);
-  }, [userLocation, activeIncidents]);
+  const toggleSound = () => {
+    // Browsers only allow sound after a tap, so it is prepared here
+    audioRef.current ??= new AudioContext();
+    audioRef.current.resume();
+    setSoundOn((on) => !on);
+  };
+
+  const pins = [
+    ...hazards.map((h) => ({
+      id: `hazard-${h.lat}-${h.lng}-${h.reportedAt}`,
+      category: h.category,
+      lat: h.lat,
+      lng: h.lng,
+      status: 'Breakdown in this area',
+      timestamp: h.reportedAt,
+    })),
+    ...(myRequest ? [myRequest] : []),
+  ];
+
+  const controlClass =
+    'grid h-11 w-11 cursor-pointer place-items-center rounded-xl border shadow-lg transition active:scale-95';
 
   return (
-    <div className="relative w-full h-full bg-slate-950 overflow-hidden select-none">
-      {/* Visual Proximity Alert Banner */}
-      {isNearHazard && (
-        <div className="absolute top-16 left-4 right-4 z-[999] max-w-md mx-auto">
-          <div className="bg-red-500/90 text-white font-bold px-4 py-2.5 rounded-xl border border-red-400 shadow-lg flex items-center gap-3 backdrop-blur-md animate-pulse">
-            <ShieldAlert size={22} className="text-white shrink-0 animate-bounce" />
-            <div className="flex-grow text-xs leading-snug">
-              <div className="font-extrabold uppercase tracking-wide">Approaching Hazard Zone</div>
-              <div className="opacity-90 font-normal">Active breakdown reported within 2.0 km. Drive cautiously.</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Map Content */}
+    <div className="relative h-full w-full select-none overflow-hidden bg-slate-950">
       <div className="absolute inset-0 z-10">
         <MapInner
-          userLocation={userLocation}
+          userLocation={gpsLocation || mapCenter}
+          showUserMarker={!!gpsLocation}
           mapCenter={mapCenter}
-          isBrowsingRegion={isBrowsingRegion}
-          incidents={incidents}
+          incidents={pins}
           mechanics={mechanics}
           reportMode={reportMode}
           reportLocation={reportLocation}
           onReportLocationChange={onReportLocationChange}
-          audioAlertEnabled={audioAlertEnabled}
           zoom={zoom}
         />
       </div>
 
-      {/* Top Floating Control Actions (Glassmorphic) */}
-      <div className="absolute top-16 right-4 z-40 flex flex-col gap-2">
-        {onLocateMe && (
-          <button
-            onClick={onLocateMe}
-            className="h-11 w-11 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer shadow-lg glass-panel text-cyan-400 hover:text-cyan-300 border border-cyan-500/40 bg-slate-900/80"
-            title="Center Map on My GPS Location"
-          >
-            <LocateFixed size={20} className="animate-pulse" />
-          </button>
+      <div className="pointer-events-none absolute inset-x-4 top-18 z-40 flex items-start justify-end gap-3">
+        {nearHazard && (
+          <div role="status" className="pointer-events-auto flex flex-grow items-center gap-3 rounded-xl border border-red-400 bg-red-700 px-4 py-2.5 text-white shadow-lg sm:max-w-md">
+            <ShieldAlert size={22} className="shrink-0" />
+            <div className="text-sm leading-snug">
+              <strong className="block">Breakdown nearby</strong>
+              Within about {HAZARD_KM} km. Please drive carefully.
+            </div>
+          </div>
         )}
-
-        <button
-          onClick={() => setAudioAlertEnabled(!audioAlertEnabled)}
-          className={`h-11 w-11 rounded-xl flex items-center justify-center transition-all duration-200 cursor-pointer shadow-lg ${
-            audioAlertEnabled
-              ? 'bg-accent-orange text-white border border-orange-400 shadow-orange-950/20'
-              : 'glass-panel text-slate-300 hover:text-white'
-          }`}
-          title={audioAlertEnabled ? 'Mute Proximity Beeps' : 'Unmute Proximity Beeps'}
-        >
-          {audioAlertEnabled ? <Volume2 size={20} /> : <VolumeX size={20} />}
-        </button>
+        <div className="pointer-events-auto flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onLocateMe}
+            aria-label="Show my location"
+            title="Show my location"
+            className={`${controlClass} border-slate-700 bg-slate-900 text-cyan-300 hover:bg-slate-800`}
+          >
+            <LocateFixed size={20} />
+          </button>
+          <button
+            type="button"
+            onClick={toggleSound}
+            aria-pressed={soundOn}
+            aria-label="Sound for nearby breakdowns"
+            title={soundOn ? 'Turn alert sound off' : 'Turn alert sound on'}
+            className={`${controlClass} ${soundOn ? 'border-orange-300 bg-accent-orange text-slate-950' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}`}
+          >
+            {soundOn ? <Volume2 size={20} /> : <VolumeX size={20} />}
+          </button>
+        </div>
       </div>
-
     </div>
   );
 }

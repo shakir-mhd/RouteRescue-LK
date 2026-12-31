@@ -1,287 +1,133 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Star, Check, X, MessageSquare, ThumbsUp, ShieldCheck, Download, FileText } from 'lucide-react';
-import { FeedbackItem, Incident, Mechanic, useSharedState, INITIAL_FEEDBACK } from '@/utils/store';
-import { supabase } from '@/utils/supabase';
-import { generateIncidentInvoicePDF } from '@/utils/pdfGenerator';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, Star } from 'lucide-react';
+import { friendlyError, submitReview, type SecureIncident } from '@/utils/secureApi';
+
+const TAGS = ['Fast arrival', 'Good repair', 'Friendly', 'Fair price', 'Clear updates'];
+const WORDS = ['', 'Very poor', 'Poor', 'Okay', 'Good', 'Excellent'];
 
 interface FeedbackModalProps {
-  isOpen: boolean;
+  request: SecureIncident;
+  garageName: string;
   onClose: () => void;
-  incident: Incident | null;
-  mechanic: Mechanic | null;
-  onOpenInvoice?: () => void;
+  onSaved: () => void;
 }
 
-const PRESET_TAGS = [
-  '⚡ Fast Arrival',
-  '🛠️ Expert Repair',
-  '💬 Friendly Service',
-  '💰 Fair Value',
-  '🚗 Safe Towing',
-  '🔋 Quick Battery Jump',
-];
+// Show it only while it is needed: {request && <FeedbackModal ... />}
+export default function FeedbackModal({ request, garageName, onClose, onSaved }: FeedbackModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [rating, setRating] = useState(0);
+  const [tags, setTags] = useState<string[]>([]);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
 
-export default function FeedbackModal({ isOpen, onClose, incident, mechanic, onOpenInvoice }: FeedbackModalProps) {
-  const [rating, setRating] = useState<number>(5);
-  const [hoverRating, setHoverRating] = useState<number>(0);
-  const [selectedTags, setSelectedTags] = useState<string[]>(['⚡ Fast Arrival', '🛠️ Expert Repair']);
-  const [comment, setComment] = useState<string>('');
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [isSubmitted, setIsSubmitted] = useState<boolean>(false);
-
-  const [feedbackList, setFeedbackList] = useSharedState<FeedbackItem[]>('routerescue_feedback', INITIAL_FEEDBACK);
-
-  if (!isOpen || !incident || !mechanic) return null;
-
-  const toggleTag = (tag: string) => {
-    if (selectedTags.includes(tag)) {
-      setSelectedTags(selectedTags.filter((t) => t !== tag));
-    } else {
-      setSelectedTags([...selectedTags, tag]);
-    }
-  };
-
-  const handleDownloadInvoice = () => {
-    generateIncidentInvoicePDF(incident, mechanic);
-  };
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-
-    const newFeedback: FeedbackItem = {
-      id: `fb-${Date.now()}`,
-      incidentId: String(incident.id),
-      mechanicId: String(mechanic.id),
-      driverName: incident.driverName || 'Motorist',
-      driverPhone: incident.driverPhone || '',
-      rating: rating,
-      tags: selectedTags,
-      comment: comment.trim(),
-      createdAt: new Date().toISOString(),
-    };
-
-    // Update local & shared state instantly
-    setFeedbackList((prev) => [newFeedback, ...(prev || [])]);
-
-    // Save to Supabase
+    if (!rating) return setError('Please choose a star rating first.');
+    setBusy(true);
+    setError('');
     try {
-      await supabase.from('feedback').upsert([
-        {
-          id: newFeedback.id,
-          incident_id: newFeedback.incidentId,
-          mechanic_id: String(newFeedback.mechanicId),
-          driver_name: newFeedback.driverName,
-          driver_phone: newFeedback.driverPhone,
-          rating: newFeedback.rating,
-          tags: newFeedback.tags,
-          comment: newFeedback.comment,
-          created_at: newFeedback.createdAt,
-        },
-      ]);
+      await submitReview({ requestId: request.id, garageId: String(request.mechanicId), rating, tags, comment });
+      setSaved(true);
+      onSaved();
     } catch (err) {
-      console.warn('Supabase feedback save note:', err);
+      setError(friendlyError(err));
+    } finally {
+      setBusy(false);
     }
-
-    setIsSubmitting(false);
-    setIsSubmitted(true);
   };
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md overflow-y-auto">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-hidden text-slate-100 my-auto max-h-[90vh] flex flex-col justify-between"
-        >
-          {/* Top Close Button */}
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 text-slate-400 hover:text-white p-2 rounded-full hover:bg-slate-800 transition cursor-pointer z-10"
-          >
-            <X className="h-5 w-5" />
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="review-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-slate-700 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-slate-950/80"
+    >
+      {saved ? (
+        <div role="status" className="space-y-4 text-center">
+          <Check size={44} className="mx-auto text-emerald-400" />
+          <h2 id="review-title" className="text-xl font-bold">Thank you</h2>
+          <p className="text-sm text-slate-300">Your review helps other drivers choose a garage.</p>
+          <button type="button" autoFocus onClick={onClose} className="min-h-12 w-full cursor-pointer rounded-xl bg-accent-orange text-sm font-bold text-slate-950 hover:bg-orange-400">
+            Done
           </button>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5">
+          <div className="text-center">
+            <h2 id="review-title" className="text-xl font-bold">How was {garageName}?</h2>
+            <p className="mt-1 text-sm text-slate-400">Your first name and review will be public.</p>
+          </div>
 
-          {isSubmitted ? (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="py-6 text-center flex flex-col items-center justify-center gap-4"
-            >
-              <div className="h-16 w-16 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center text-3xl">
-                <Check className="h-8 w-8 stroke-[3]" />
-              </div>
-              <div>
-                <h3 className="text-xl font-bold text-slate-100">Thank You for Your Feedback!</h3>
-                <p className="text-xs text-slate-400 max-w-xs mt-1">
-                  Your rating helps garage owners improve service quality across Sri Lanka.
-                </p>
-              </div>
-
-              {/* PDF Invoice Download & Actions on Thank You screen */}
-              <div className="w-full space-y-2 pt-2 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={handleDownloadInvoice}
-                  className="w-full py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-600 text-slate-950 font-black text-xs border border-orange-400 shadow-lg shadow-orange-950/50 cursor-pointer transition-all flex items-center justify-center gap-2 active:scale-95"
-                >
-                  <Download size={15} />
-                  <span>Download Repair Invoice (PDF)</span>
-                </button>
-
-                {onOpenInvoice && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenInvoice();
-                    }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 cursor-pointer transition-all flex items-center justify-center gap-2"
-                  >
-                    <FileText size={14} className="text-amber-400" />
-                    <span>View Invoice Details</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-full py-2.5 rounded-xl border border-slate-700 text-xs font-bold text-slate-400 hover:text-slate-200 transition"
-                >
-                  Done
-                </button>
-              </div>
-            </motion.div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
-              {/* Header */}
-              <div className="text-center">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-500/10 border border-orange-500/20 text-orange-400 text-xs font-semibold uppercase tracking-wider mb-2">
-                  <ThumbsUp className="h-3.5 w-3.5" />
-                  Repair Completed Feedback
-                </div>
-                <h3 className="text-xl font-bold text-slate-100">Rate Your Service Experience</h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  How was your experience with <strong className="text-amber-400">{mechanic.businessName || mechanic.name}</strong>?
-                </p>
-              </div>
-
-              {/* Star Rating Bar */}
-              <div className="flex flex-col items-center gap-2 py-2">
-                <div className="flex items-center gap-2">
-                  {[1, 2, 3, 4, 5].map((star) => {
-                    const active = (hoverRating || rating) >= star;
-                    return (
-                      <button
-                        key={star}
-                        type="button"
-                        onClick={() => setRating(star)}
-                        onMouseEnter={() => setHoverRating(star)}
-                        onMouseLeave={() => setHoverRating(0)}
-                        className="p-1 cursor-pointer transition-transform hover:scale-110 focus:outline-none"
-                      >
-                        <Star
-                          className={`h-8 w-8 ${
-                            active
-                              ? 'text-amber-400 fill-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]'
-                              : 'text-slate-700 fill-slate-800'
-                          }`}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-                <span className="text-xs font-bold text-amber-400">
-                  {rating === 5 && '🌟 Excellent (5/5)'}
-                  {rating === 4 && '👍 Very Good (4/5)'}
-                  {rating === 3 && '👌 Average (3/5)'}
-                  {rating === 2 && '👎 Poor (2/5)'}
-                  {rating === 1 && '⚠️ Terrible (1/5)'}
-                </span>
-              </div>
-
-              {/* Preset Feedback Tags */}
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-slate-300 block">Select Highlights:</label>
-                <div className="flex flex-wrap gap-2">
-                  {PRESET_TAGS.map((tag) => {
-                    const selected = selectedTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleTag(tag)}
-                        className={`text-xs px-3 py-1.5 rounded-xl border font-medium transition cursor-pointer ${
-                          selected
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm'
-                            : 'bg-slate-800/50 border-slate-700/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                        }`}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Text Comment */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-                  <MessageSquare className="h-3.5 w-3.5 text-slate-400" />
-                  Additional Comments (Optional):
+          <fieldset>
+            <legend className="sr-only">Star rating</legend>
+            <div className="flex justify-center">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <label key={star} className="cursor-pointer rounded-lg p-1.5 has-focus-visible:ring-2 has-focus-visible:ring-amber-400">
+                  <input type="radio" name="rating" value={star} checked={rating === star} onChange={() => setRating(star)} className="sr-only" />
+                  <span className="sr-only">{star} {star === 1 ? 'star' : 'stars'}</span>
+                  <Star size={36} className={`transition ${rating >= star ? 'fill-amber-400 text-amber-400' : 'text-slate-600'}`} />
                 </label>
-                <textarea
-                  rows={3}
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="Tell us about the mechanic's response time, professionalism, or vehicle diagnosis..."
-                  className="w-full bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500/50 resize-none"
-                />
-              </div>
+              ))}
+            </div>
+            <p className="h-5 text-center text-sm font-semibold text-amber-300">{WORDS[rating]}</p>
+          </fieldset>
 
-              {/* Security Audit Badge */}
-              <div className="flex items-center gap-2 text-[10px] text-slate-500 bg-slate-950/40 p-2.5 rounded-xl border border-slate-850">
-                <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>Your review will be verified and published to the RouteRescue LK performance network.</span>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="space-y-2 pt-1">
+          <div className="flex flex-wrap justify-center gap-2">
+            {TAGS.map((tag) => {
+              const on = tags.includes(tag);
+              return (
                 <button
+                  key={tag}
                   type="button"
-                  onClick={handleDownloadInvoice}
-                  className="w-full py-2.5 px-4 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 text-orange-300 font-bold text-xs border border-orange-500/40 cursor-pointer transition-all flex items-center justify-center gap-2"
+                  aria-pressed={on}
+                  onClick={() => setTags(on ? tags.filter((t) => t !== tag) : [...tags, tag])}
+                  className={`min-h-10 cursor-pointer rounded-full border px-4 text-sm font-medium ${
+                    on ? 'border-amber-400 bg-amber-400/15 text-amber-200' : 'border-slate-700 text-slate-300 hover:border-slate-500'
+                  }`}
                 >
-                  <Download size={14} />
-                  <span>Download Repair Invoice (PDF)</span>
+                  {tag}
                 </button>
+              );
+            })}
+          </div>
 
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="flex-1 py-2.5 rounded-xl border border-slate-700 text-xs font-bold text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition cursor-pointer"
-                  >
-                    Skip
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting}
-                    className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-xs font-bold text-slate-950 hover:from-amber-400 hover:to-orange-400 transition shadow-lg shadow-amber-500/20 disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSubmitting ? 'Submitting...' : 'Submit Feedback'}
-                  </button>
-                </div>
-              </div>
-            </form>
-          )}
-        </motion.div>
-      </div>
-    </AnimatePresence>
+          <label className="block space-y-1.5 text-sm text-slate-300">
+            <span>Comment (optional)</span>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              className="w-full resize-none rounded-xl border border-slate-700 bg-slate-950 p-3 text-base text-slate-100 focus:border-amber-500 focus:outline-none"
+            />
+          </label>
+
+          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+
+          <div className="flex gap-3">
+            <button type="button" onClick={onClose} disabled={busy} className="min-h-12 flex-1 cursor-pointer rounded-xl border border-slate-700 text-sm font-semibold hover:bg-slate-800">
+              Not now
+            </button>
+            <button type="submit" disabled={busy} className="min-h-12 flex-1 cursor-pointer rounded-xl bg-accent-orange text-sm font-bold text-slate-950 hover:bg-orange-400 disabled:opacity-60">
+              {busy ? 'Sending...' : 'Send review'}
+            </button>
+          </div>
+        </form>
+      )}
+    </dialog>
   );
 }

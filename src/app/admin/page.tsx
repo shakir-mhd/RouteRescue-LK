@@ -2002,7 +2002,6 @@ export default function SuperAdminDashboard() {
                 reportMode={false}
                 reportLocation={[7.8731, 80.7718]}
                 onReportLocationChange={() => { }}
-                audioAlertEnabled={false}
               />
             </div>
           </div>

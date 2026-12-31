@@ -63,7 +63,8 @@ export default function RootLayout({
                   navigator.serviceWorker.register('/sw.js');
                 });
 
-                let refreshing = false;
+                // Reload only for an update, never on a first visit while someone is typing
+                let refreshing = !navigator.serviceWorker.controller;
                 navigator.serviceWorker.addEventListener('controllerchange', function() {
                   if (!refreshing) {
                     refreshing = true;

@@ -13,9 +13,8 @@ interface Incident {
   lat: number;
   lng: number;
   status: string;
-  baseTariff: number;
+  baseTariff?: number;
   timestamp: string;
-  mechanicId?: string | number;
 }
 
 interface Mechanic {
@@ -23,7 +22,6 @@ interface Mechanic {
   name: string;
   businessName?: string;
   phone?: string;
-  nic?: string;
   city?: string;
   lat: number;
   lng: number;
@@ -46,8 +44,8 @@ interface MapInnerProps {
   reportMode: boolean;
   reportLocation: [number, number];
   onReportLocationChange: (lat: number, lng: number) => void;
-  audioAlertEnabled: boolean;
   zoom?: number;
+  showUserMarker?: boolean;
 }
 
 const createUserIcon = () => {
@@ -144,6 +142,12 @@ const createRegionCenterIcon = () => {
   });
 };
 
+// Lets the driver tap the map to move the breakdown pin
+function PinPlacer({ onPlace }: { onPlace: (lat: number, lng: number) => void }) {
+  useMapEvents({ click: (e) => onPlace(e.latlng.lat, e.latlng.lng) });
+  return null;
+}
+
 function RecenterMap({ position, zoom }: { position: [number, number]; zoom: number }) {
   const map = useMap();
   const prevRef = useRef<{ lat: number; lng: number; zoom: number } | null>(null);
@@ -179,10 +183,9 @@ export default function MapInner({
   reportMode,
   reportLocation,
   onReportLocationChange,
-  audioAlertEnabled,
   zoom = 14,
+  showUserMarker = true,
 }: MapInnerProps) {
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const userMarkerRef = useRef<any>(null);
 
   const effectiveCenter = mapCenter || userLocation;
@@ -192,63 +195,6 @@ export default function MapInner({
     const cancelledIds = getCancelledIncidentIds();
     return incidents.filter((i) => i.status !== 'Cancelled' && i.status !== 'Resolved' && !cancelledIds.has(String(i.id)));
   }, [incidents]);
-
-  // Audio warning alert beeps logic
-  useEffect(() => {
-    if (!audioAlertEnabled || typeof window === 'undefined') return;
-
-    const playWarningBeep = () => {
-      try {
-        if (!audioCtxRef.current) {
-          audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-        }
-        if (audioCtxRef.current.state === 'suspended') {
-          audioCtxRef.current.resume();
-        }
-        const osc = audioCtxRef.current.createOscillator();
-        const gain = audioCtxRef.current.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(880, audioCtxRef.current.currentTime);
-        gain.gain.setValueAtTime(0.15, audioCtxRef.current.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtxRef.current.currentTime + 0.4);
-        osc.connect(gain);
-        gain.connect(audioCtxRef.current.destination);
-        osc.start();
-        osc.stop(audioCtxRef.current.currentTime + 0.4);
-      } catch (e) {
-        console.log('Audio Context Error', e);
-      }
-    };
-
-    const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-      const R = 6371e3;
-      const phi1 = (lat1 * Math.PI) / 180;
-      const phi2 = (lat2 * Math.PI) / 180;
-      const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
-      const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
-      const a =
-        Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
-        Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
-      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-      return R * c;
-    };
-
-    const interval = setInterval(() => {
-      let isNearHazard = false;
-      for (const incident of activeIncidents) {
-        const dist = calculateDistance(userLocation[0], userLocation[1], incident.lat, incident.lng);
-        if (dist <= 2000) {
-          isNearHazard = true;
-          break;
-        }
-      }
-      if (isNearHazard) {
-        playWarningBeep();
-      }
-    }, 3500);
-
-    return () => clearInterval(interval);
-  }, [audioAlertEnabled, userLocation, activeIncidents]);
 
   const reportMarkerHandlers = useMemo(
     () => ({
@@ -281,16 +227,16 @@ export default function MapInner({
 
       <RecenterMap position={effectiveCenter} zoom={zoom} />
 
+      {reportMode && <PinPlacer onPlace={onReportLocationChange} />}
+
       {/* Driver Vehicle Car Location Marker */}
-      <Marker position={userLocation} icon={createUserIcon()} ref={userMarkerRef}>
+      {showUserMarker && <Marker position={userLocation} icon={createUserIcon()} ref={userMarkerRef}>
         <Popup>
           <div className="text-xs p-1 text-slate-200">
-            <span className="font-bold text-cyan-400">🚗 Your Vehicle Location</span>
-            <br />
-            <span className="text-[10px] text-slate-400">Tap anywhere on map or drag pin to adjust location</span>
+            <span className="font-bold text-cyan-400">Your location</span>
           </div>
         </Popup>
-      </Marker>
+      </Marker>}
 
       {/* Browsing Region Center Marker */}
       {isBrowsingRegion && mapCenter && (
@@ -329,7 +275,9 @@ export default function MapInner({
               <div className="text-xs p-2 text-slate-200">
                 <div className="font-bold text-accent-orange text-sm mb-1">{incident.category}</div>
                 <div className="text-slate-400 mb-1">Status: <span className="text-accent-yellow">{incident.status}</span></div>
-                <div className="text-slate-400 mb-1">Fee Estimate: <span className="text-accent-green font-semibold">{incident.baseTariff.toLocaleString()} LKR</span></div>
+                {incident.baseTariff !== undefined && (
+                  <div className="text-slate-400 mb-1">Total: <span className="text-accent-green font-semibold">LKR {incident.baseTariff.toLocaleString()}</span></div>
+                )}
                 <div className="text-[10px] text-slate-500">Reported: {new Date(incident.timestamp).toLocaleTimeString()}</div>
               </div>
             </Popup>
@@ -354,10 +302,7 @@ export default function MapInner({
       {mechanics.map((mech) => {
         const scheme = getTierColorScheme(mech.tier);
         const maxCap = Number(mech.maxCapacity) || 3;
-        const activeDispatches = activeIncidents.filter(
-          (i) => String(i.mechanicId) === String(mech.id) && i.status !== 'Request Sent'
-        );
-        const activeJobsCount = activeDispatches.length;
+        const activeJobsCount = mech.activeJobs || 0;
         const isFull = activeJobsCount >= maxCap;
         const radiusMeters = (Number(mech.radius) || 5) * 1000;
 
@@ -393,7 +338,6 @@ export default function MapInner({
                   <div className="space-y-1 bg-slate-950/80 p-2 rounded-xl border border-slate-800 text-[11px]">
                     {mech.name && <div className="text-slate-300">Owner: <strong className="text-white">{mech.name}</strong></div>}
                     {mech.phone && <div className="text-slate-300">Phone: <strong className="text-amber-400">{mech.phone}</strong></div>}
-                    {mech.nic && <div className="text-slate-300">NIC: <strong className="text-slate-200">{mech.nic}</strong></div>}
                     {mech.city && <div className="text-slate-400 text-[10px]">District: <strong className="text-slate-300">{mech.city}</strong></div>}
                   </div>
 
@@ -415,9 +359,9 @@ export default function MapInner({
                     )}
                   </div>
 
-                  {mech.employees && (
+                  {mech.employees && mech.employees.length > 0 && (
                     <div className="text-[10px] text-slate-400 font-medium">
-                      Staff: <strong className="text-emerald-400 font-black">{mech.employees.length || 1} Technicians</strong> on Roster
+                      Staff: <strong className="text-emerald-400 font-black">{mech.employees.length} Technicians</strong> on Roster
                     </div>
                   )}
 

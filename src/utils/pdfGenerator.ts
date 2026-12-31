@@ -1,4 +1,5 @@
-import { Incident, Mechanic, normalizeTierName } from './store';
+import { normalizeTierName } from './store';
+import { priceLines } from './secureApi';
 
 // Helper to format currency LKR
 function formatLKR(amount: number): string {
@@ -14,6 +15,15 @@ function getRouteRescueLogoHtml(): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const logoUrl = origin ? `${origin}/logo.png` : '/logo.png';
   return `<img src="${logoUrl}" alt="RouteRescue LK Logo" style="height: 60px; width: auto; max-width: 120px; object-fit: contain; display: block;" />`;
+}
+
+// Names and comments are typed by other people, so they must never run as code inside the PDF page
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+function safe<T>(value: T): T {
+  if (value === undefined) return value;
+  return JSON.parse(JSON.stringify(value), (_key, v) => (typeof v === 'string' ? escapeHtml(v) : v));
 }
 
 /**
@@ -202,17 +212,16 @@ function printHtmlToPdf(title: string, htmlContent: string) {
 /**
  * 1. Generate Individual Motorist / Repair Incident Invoice PDF
  */
-export function generateIncidentInvoicePDF(incident: any, mechanic?: any) {
+export function generateIncidentInvoicePDF(rawIncident: any, rawMechanic?: any) {
+  const incident = safe(rawIncident);
+  const mechanic = safe(rawMechanic);
   const incidentDate = new Date(incident.timestamp || Date.now()).toLocaleString('en-LK', {
     dateStyle: 'full',
     timeStyle: 'medium',
   });
 
-  const baseTariff = Number(incident.baseTariff) || 1000;
   const distKm = Number(incident.distanceKm) || 0;
-  const distFee = Math.round(distKm * 150); // 150 LKR per km
-  const platformFee = 250; // Standard 250 LKR Platform Triage Charge
-  const grandTotal = baseTariff + distFee + platformFee;
+  const price = priceLines(incident);
 
   const html = `
     <table class="header-table">
@@ -223,17 +232,14 @@ export function generateIncidentInvoicePDF(incident: any, mechanic?: any) {
         <td style="vertical-align: top; padding-left: 12px;">
           <div class="brand-title">RouteRescue LK</div>
           <div class="brand-subtitle">Emergency Roadside Assistance & Diagnostics</div>
-          <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-            Headquarters: 45 Galle Road, Colombo 03, Sri Lanka | Hotline: +94 11 234 5678
-          </div>
         </td>
         <td style="text-align: right; vertical-align: top;">
-          <div class="doc-badge">OFFICIAL INVOICE</div>
+          <div class="doc-badge">INVOICE</div>
           <div style="font-size: 11px; font-weight: 700; color: #475569; margin-top: 6px;">
             #INV-${incident.id.slice(-6).toUpperCase()}
           </div>
           <div style="margin-top: 8px;">
-            <span class="stamp">PAID & RESOLVED</span>
+            <span class="stamp">${incident.status === 'Resolved' ? 'JOB COMPLETED' : incident.status.toUpperCase()}</span>
           </div>
         </td>
       </tr>
@@ -257,15 +263,15 @@ export function generateIncidentInvoicePDF(incident: any, mechanic?: any) {
       <div>
         <div class="meta-item">
           <div class="meta-label">Assigned Mobile Garage / Workshop</div>
-          <div class="meta-value">${mechanic?.businessName || mechanic?.name || 'Verified RouteRescue Mobile Garage'}</div>
+          <div class="meta-value">${mechanic?.businessName || mechanic?.name || 'Garage'}</div>
         </div>
         <div class="meta-item" style="margin-top: 8px;">
           <div class="meta-label">Dispatched Technician / Employee</div>
-          <div class="meta-value">${incident.assignedEmployee?.name ? `${incident.assignedEmployee.name} (${incident.assignedEmployee.role})` : 'Lead Mobile Mechanic'}</div>
+          <div class="meta-value">${incident.assignedEmployee?.name ? `${incident.assignedEmployee.name} (${incident.assignedEmployee.role})` : "Not recorded"}</div>
         </div>
         <div class="meta-item" style="margin-top: 8px;">
           <div class="meta-label">Garage Contact Phone</div>
-          <div class="meta-value">${mechanic?.phone || '+94 77 123 4567'}</div>
+          <div class="meta-value">${mechanic?.phone || 'N/A'}</div>
         </div>
       </div>
     </div>
@@ -282,57 +288,56 @@ export function generateIncidentInvoicePDF(incident: any, mechanic?: any) {
       <tbody>
         <tr>
           <td>
-            <strong>Emergency Breakdown Triage & Labor Fee</strong>
-            <div style="font-size: 10px; color: #64748b;">On-site mechanical diagnostics and emergency repair dispatch</div>
+            <strong>Arrival Fee</strong>
+            <div style="font-size: 10px; color: #64748b;">Fixed fee for the garage to come to you</div>
           </td>
           <td><span style="font-weight: 700; color: #ff5722;">${incident.category}</span></td>
           <td style="text-align: center;">-</td>
-          <td style="text-align: right; font-weight: 700;">${formatLKR(baseTariff)}</td>
+          <td style="text-align: right; font-weight: 700;">${formatLKR(price.flatFee)}</td>
         </tr>
         <tr>
           <td>
-            <strong>Mobile Mechanic Dispatch Mileage Charge</strong>
-            <div style="font-size: 10px; color: #64748b;">Calculated @ 150 LKR / km from garage base</div>
+            <strong>Distance Fee</strong>
+            <div style="font-size: 10px; color: #64748b;">${price.perKmRate ? `LKR ${price.perKmRate} per km from the garage` : 'Included in the arrival fee'}</div>
           </td>
-          <td>Towing / Transit</td>
+          <td>Travel</td>
           <td style="text-align: center; font-weight: 700;">${distKm} km</td>
-          <td style="text-align: right; font-weight: 700;">${formatLKR(distFee)}</td>
+          <td style="text-align: right; font-weight: 700;">${formatLKR(price.distanceFee)}</td>
         </tr>
         <tr>
           <td>
-            <strong>RouteRescue LK Platform Safety & Dispatch Fee</strong>
-            <div style="font-size: 10px; color: #64748b;">Includes 24/7 GPS tracking and AI diagnostic support</div>
+            <strong>Platform Fee</strong>
+            <div style="font-size: 10px; color: #64748b;">RouteRescue LK booking service</div>
           </td>
           <td>Platform Service</td>
           <td style="text-align: center;">-</td>
-          <td style="text-align: right; font-weight: 700;">${formatLKR(platformFee)}</td>
+          <td style="text-align: right; font-weight: 700;">${formatLKR(price.platformFee)}</td>
         </tr>
       </tbody>
     </table>
 
     <div class="total-box">
       <div class="total-row">
-        <span>Base Repair Tariff:</span>
-        <span>${formatLKR(baseTariff)}</span>
+        <span>Arrival Fee:</span>
+        <span>${formatLKR(price.flatFee)}</span>
       </div>
       <div class="total-row">
-        <span>Mileage Transit Fee:</span>
-        <span>${formatLKR(distFee)}</span>
+        <span>Distance Fee:</span>
+        <span>${formatLKR(price.distanceFee)}</span>
       </div>
       <div class="total-row">
-        <span>Platform Service Fee:</span>
-        <span>${formatLKR(platformFee)}</span>
+        <span>Platform Fee:</span>
+        <span>${formatLKR(price.platformFee)}</span>
       </div>
       <div class="total-row grand">
-        <span>TOTAL PAID:</span>
-        <span>${formatLKR(grandTotal)}</span>
+        <span>TOTAL:</span>
+        <span>${formatLKR(price.total)}</span>
       </div>
     </div>
 
     <div class="footer-note">
-      Thank you for choosing RouteRescue LK. Drive safely! For queries, contact support@routerescuelk.lk.
-      <br/>
-      This is a computer-generated official tax invoice verified by RouteRescue LK Systems.
+      Thank you for choosing RouteRescue LK. Drive safely! <br/>
+      This is a computer-generated invoice.
     </div>
   `;
 
@@ -342,7 +347,9 @@ export function generateIncidentInvoicePDF(incident: any, mechanic?: any) {
 /**
  * 2. Generate Garage / Mechanic Monthly Operations & Earnings PDF Report
  */
-export function generateGarageMonthlyReportPDF(mechanic: any, incidents: any[], monthYearStr: string) {
+export function generateGarageMonthlyReportPDF(rawMechanic: any, rawIncidents: any[], monthYearStr: string) {
+  const mechanic = safe(rawMechanic);
+  const incidents = safe(rawIncidents);
   const completedJobs = incidents.filter((i) => {
     if (String(i.mechanicId) !== String(mechanic.id) || i.status !== 'Resolved') return false;
     if (!monthYearStr || monthYearStr === 'All') return true;
@@ -471,7 +478,9 @@ export function generateGarageMonthlyReportPDF(mechanic: any, incidents: any[], 
 /**
  * 3. Generate Super Admin Platform Monthly Executive PDF Report
  */
-export function generateAdminExecutiveReportPDF(incidents: any[], mechanics: any[], monthYearStr: string) {
+export function generateAdminExecutiveReportPDF(rawIncidents: any[], rawMechanics: any[], monthYearStr: string) {
+  const incidents = safe(rawIncidents);
+  const mechanics = safe(rawMechanics);
   const monthlyIncidents = incidents.filter((i) => {
     if (!monthYearStr || monthYearStr === 'All') return true;
 

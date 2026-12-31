@@ -6,7 +6,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
 import type {
-  AdminSettings,
   Driver,
   Employee,
   FeedbackItem,
@@ -24,6 +23,46 @@ export interface Account {
   role: AccountRole | null;
 }
 
+// Prices are saved with each request, so an invoice never changes later.
+// baseTariff is the FULL total: flatFee + distanceFee + platformFee. Never add fees to it again.
+export type SecureIncident = Incident & {
+  flatFee: number;
+  perKmRate: number;
+  distanceFee: number;
+  platformFee: number;
+};
+export interface PriceSettings {
+  flatRate: number;
+  perKmRate: number;
+  platformFee: number;
+}
+
+// The price to show a driver before booking. The database uses the same formula.
+export function quotePrice(distanceKm: number, prices: PriceSettings) {
+  const distanceFee = Math.ceil(Number((distanceKm * prices.perKmRate).toFixed(6)));
+  return { flatFee: prices.flatRate, distanceFee, platformFee: prices.platformFee, total: prices.flatRate + distanceFee + prices.platformFee };
+}
+
+// The price lines of a saved request, for the tracker, history and invoices
+export function priceLines(request: Incident & Partial<SecureIncident>) {
+  return {
+    flatFee: request.flatFee ?? request.baseTariff,
+    perKmRate: request.perKmRate ?? 0,
+    distanceFee: request.distanceFee ?? 0,
+    platformFee: request.platformFee ?? 0,
+    total: request.baseTariff,
+  };
+}
+
+export const isClosed = (status: Incident['status']) => status === 'Resolved' || status === 'Cancelled';
+
+// Saves every Sri Lankan number the same way: 077 123 4567, 771234567 and +94771234567 become +94771234567
+export function normalizePhone(input: string): string {
+  const digits = input.replace(/\D/g, '').replace(/^(?:0094|94(?=\d{9}$)|0)/, '');
+  if (!/^[1-9]\d{8}$/.test(digits)) throw { code: 'P0001', message: 'Please enter a valid Sri Lankan phone number.' };
+  return `+94${digits}`;
+}
+
 // ---------- Errors ----------
 export function friendlyError(err: unknown): string {
   const message = String((err as any)?.message || err || '');
@@ -33,6 +72,8 @@ export function friendlyError(err: unknown): string {
   if (code === 'weak_password') return 'Please choose a stronger password.';
   if (code === 'user_already_exists') return 'An account with this email already exists.';
   if (code === 'same_password') return 'Please choose a password you have not used here before.';
+  if (code === 'email_address_invalid' || code === 'validation_failed') return 'Please enter a valid email address.';
+  if (code === 'email_address_not_authorized') return 'Email sending is not set up yet. Please try again later.';
   if (code.startsWith('over_')) return 'Too many tries. Please wait a few minutes.';
   if (code === '23505' && message.includes('one_active_request')) return 'You already have an active request.';
   if (code === '23505') return 'This has already been saved.';
@@ -108,7 +149,7 @@ export async function signUpDriver(input: {
       data: {
         account_type: 'driver',
         name: input.name.trim(),
-        phone: input.phone.replace(/[\s-]/g, ''),
+        phone: normalizePhone(input.phone),
         nic: input.nic?.trim() || '',
       },
     },
@@ -137,7 +178,7 @@ export async function signUpGarage(input: {
         account_type: 'garage',
         name: input.name.trim(),
         business_name: input.businessName.trim(),
-        phone: input.phone.replace(/[\s-]/g, ''),
+        phone: normalizePhone(input.phone),
         nic: input.nic.trim(),
         city: input.city,
         lat: input.lat,
@@ -145,6 +186,15 @@ export async function signUpGarage(input: {
         tier: input.tier,
       },
     },
+  });
+  if (error) throw error;
+}
+
+export async function resendConfirmation(email: string, path: '/motorist' | '/mechanic'): Promise<void> {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim(),
+    options: { emailRedirectTo: pageUrl(path) },
   });
   if (error) throw error;
 }
@@ -188,13 +238,17 @@ function toMechanic(g: Row, jobs: Map<string, number>, staff: Row[] = [], secret
   };
 }
 
-const toIncident = (r: Row): Incident => ({
+const toIncident = (r: Row): SecureIncident => ({
   id: r.id,
   category: r.category,
   lat: Number(r.lat),
   lng: Number(r.lng),
   status: r.status,
   baseTariff: Number(r.base_tariff),
+  flatFee: Number(r.flat_fee),
+  perKmRate: Number(r.per_km_rate),
+  distanceFee: Number(r.distance_fee),
+  platformFee: Number(r.platform_fee),
   distanceKm: Number(r.distance_km),
   timestamp: r.created_at,
   mechanicId: r.garage_id,
@@ -230,9 +284,9 @@ export async function fetchPlans(): Promise<SubscriptionPlan[]> {
   }));
 }
 
-export async function fetchSettings(): Promise<Omit<AdminSettings, 'passcode'>> {
+export async function fetchSettings(): Promise<PriceSettings> {
   const s: Row = must(await supabase.from('app_settings').select('*').eq('id', 1).single());
-  return { flatRate: Number(s.flat_rate), perKmRate: Number(s.per_km_rate) };
+  return { flatRate: Number(s.flat_rate), perKmRate: Number(s.per_km_rate), platformFee: Number(s.platform_fee) };
 }
 
 export async function fetchReviews(): Promise<FeedbackItem[]> {
@@ -250,7 +304,7 @@ export async function fetchReviews(): Promise<FeedbackItem[]> {
 }
 
 // A driver sees their own requests, a garage sees requests sent to it, an admin sees all
-export async function fetchRequests(): Promise<Incident[]> {
+export async function fetchRequests(): Promise<SecureIncident[]> {
   const rows = must(await supabase.from('service_requests').select('*').order('created_at', { ascending: false }));
   return rows.map(toIncident);
 }
@@ -259,13 +313,26 @@ export async function updateRequestStatus(
   requestId: string,
   status: Incident['status'],
   extra: { assignedEmployee?: Employee; cancellationReason?: string } = {}
-): Promise<Incident> {
+): Promise<SecureIncident> {
   const change: Row = { status };
   if (extra.assignedEmployee) change.assigned_staff = extra.assignedEmployee;
   if (extra.cancellationReason) change.cancellation_reason = extra.cancellationReason.slice(0, 300);
   return toIncident(
     mustChange(await supabase.from('service_requests').update(change).eq('id', requestId).select())
   );
+}
+
+export interface RoadHazard {
+  lat: number;
+  lng: number;
+  category: string;
+  reportedAt: string;
+}
+
+// Other people's active breakdowns: only a rough place, never a name or phone number
+export async function fetchRoadHazards(): Promise<RoadHazard[]> {
+  const rows = must(await supabase.rpc('road_hazards')) as Row[];
+  return rows.map((h) => ({ lat: Number(h.lat), lng: Number(h.lng), category: h.category, reportedAt: h.reported_at }));
 }
 
 // ---------- Driver ----------
@@ -280,7 +347,7 @@ export async function createRequest(input: {
   category: string;
   lat: number;
   lng: number;
-}): Promise<Incident> {
+}): Promise<SecureIncident> {
   const row = must(
     await supabase
       .from('service_requests')
@@ -344,7 +411,7 @@ export async function addStaff(input: Omit<Employee, 'id'>): Promise<Employee> {
       .insert({
         garage_id: await myId(),
         name: input.name.trim(),
-        phone: input.phone.replace(/[\s-]/g, ''),
+        phone: normalizePhone(input.phone),
         role: input.role,
       })
       .select()
@@ -430,11 +497,15 @@ export async function adminDeletePlan(planId: string): Promise<void> {
   mustChange(await supabase.from('plans').delete().eq('id', planId).select());
 }
 
-export async function adminSaveSettings(settings: { flatRate: number; perKmRate: number }): Promise<void> {
+export async function adminSaveSettings(settings: PriceSettings): Promise<void> {
   mustChange(
     await supabase
       .from('app_settings')
-      .update({ flat_rate: settings.flatRate, per_km_rate: settings.perKmRate })
+      .update({
+        flat_rate: settings.flatRate,
+        per_km_rate: settings.perKmRate,
+        platform_fee: settings.platformFee,
+      })
       .eq('id', 1)
       .select()
   );
@@ -445,16 +516,29 @@ export async function adminSaveSettings(settings: { flatRate: number; perKmRate:
 export function useAccount() {
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
+  const newest = useRef<Promise<void>>(Promise.resolve());
+  const checks = useRef(0);
 
-  const refresh = useCallback(async () => {
-    try {
-      setAccount(await getAccount());
-    } catch (err) {
-      console.error('Account check failed:', friendlyError(err));
-      setAccount(null);
-    } finally {
+  // If a newer check starts meanwhile, the older one waits for it, so the caller always sees the final answer
+  const refresh = useCallback((): Promise<void> => {
+    const call = ++checks.current;
+    newest.current = (async () => {
+      let next: Account | null | undefined;
+      try {
+        next = await getAccount();
+      } catch (err) {
+        // A short internet problem must not log the person out
+        console.error('Account check failed:', friendlyError(err));
+      }
+      if (call !== checks.current) return newest.current;
+      if (next !== undefined) {
+        const found = next;
+        // Keep the same object when nothing changed, so the page does not redraw
+        setAccount((prev) => (prev?.id === found?.id && prev?.role === found?.role ? prev : found));
+      }
       setLoading(false);
-    }
+    })();
+    return newest.current;
   }, []);
 
   useEffect(() => {
@@ -472,6 +556,7 @@ export function useAccount() {
 export function useLiveData<T>(load: () => Promise<T>, initial: T, enabled = true, everyMs = 5000) {
   const [data, setData] = useState<T>(initial);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const loadRef = useRef(load);
   const latest = useRef(0);
 
@@ -485,6 +570,7 @@ export function useLiveData<T>(load: () => Promise<T>, initial: T, enabled = tru
       const next = await loadRef.current();
       if (call === latest.current) {
         setData(next);
+        setLoaded(true);
         setError(null);
       }
     } catch (err) {
@@ -505,5 +591,5 @@ export function useLiveData<T>(load: () => Promise<T>, initial: T, enabled = tru
     };
   }, [enabled, everyMs, reload]);
 
-  return { data, error, reload };
+  return { data, error, loaded, reload };
 }
