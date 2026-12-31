@@ -1,4 +1,4 @@
-import { normalizeTierName, type Mechanic } from './store';
+import type { Mechanic } from './store';
 import { garageShare, priceLines, type SecureIncident } from './secureApi';
 
 // Helper to format currency LKR
@@ -455,40 +455,16 @@ export function generateGarageReportPDF(rawMechanic: Mechanic, rawJobs: SecureIn
 }
 
 /**
- * 3. Generate Super Admin Platform Monthly Executive PDF Report
+ * 3. Generate the admin platform report
  */
-export function generateAdminExecutiveReportPDF(rawIncidents: any[], rawMechanics: any[], monthYearStr: string) {
-  const incidents = safe(rawIncidents);
-  const mechanics = safe(rawMechanics);
-  const monthlyIncidents = incidents.filter((i) => {
-    if (!monthYearStr || monthYearStr === 'All') return true;
-
-    try {
-      const dateObj = new Date(i.timestamp || Date.now());
-      if (isNaN(dateObj.getTime())) return true;
-
-      const formattedMonthLK = dateObj.toLocaleString('en-LK', { month: 'long', year: 'numeric' });
-      const formattedMonthUS = dateObj.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-
-      return (
-        formattedMonthLK.toLowerCase().trim() === monthYearStr.toLowerCase().trim() ||
-        formattedMonthUS.toLowerCase().trim() === monthYearStr.toLowerCase().trim()
-      );
-    } catch (e) {
-      return true;
-    }
-  });
-
-  const totalIncidents = monthlyIncidents.length;
-  const resolvedIncidents = monthlyIncidents.filter((i) => i.status === 'Resolved');
-  const cancelledIncidents = monthlyIncidents.filter((i) => i.status === 'Cancelled');
-  const activeIncidents = monthlyIncidents.filter((i) => i.status !== 'Resolved' && i.status !== 'Cancelled');
-
-  const totalGrossRevenue = resolvedIncidents.reduce(
-    (sum, i) => sum + (Number(i.baseTariff) || 1000) + Math.round((Number(i.distanceKm) || 0) * 150) + 250,
-    0
-  );
-  const totalPlatformFees = resolvedIncidents.length * 250 + Math.round(totalGrossRevenue * 0.08);
+export function generateAdminReportPDF(rawRequests: SecureIncident[], rawGarages: Mechanic[], period: string) {
+  const requests = safe(rawRequests);
+  const finished = requests.filter((r) => r.status === 'Resolved');
+  const cancelled = requests.filter((r) => r.status === 'Cancelled').length;
+  const totalBilled = finished.reduce((sum, r) => sum + r.baseTariff, 0);
+  const platformFees = finished.reduce((sum, r) => sum + r.platformFee, 0);
+  const finishedBy = (id: string | number) => finished.filter((r) => r.mechanicId === id).length;
+  const garages = safe(rawGarages).sort((a, b) => finishedBy(b.id) - finishedBy(a.id));
 
   const html = `
     <table class="header-table">
@@ -498,15 +474,12 @@ export function generateAdminExecutiveReportPDF(rawIncidents: any[], rawMechanic
         </td>
         <td style="vertical-align: top; padding-left: 12px;">
           <div class="brand-title">RouteRescue LK</div>
-          <div class="brand-subtitle">Executive Platform Monthly Operations & Revenue Report</div>
-          <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-            Super Admin Control Center | Sri Lanka Network Operations Audit
-          </div>
+          <div class="brand-subtitle">Platform report</div>
         </td>
         <td style="text-align: right; vertical-align: top;">
-          <div class="doc-badge" style="background: #059669;">EXECUTIVE REPORT</div>
+          <div class="doc-badge" style="background: #059669;">ADMIN REPORT</div>
           <div style="font-size: 11px; font-weight: 700; color: #475569; margin-top: 6px;">
-            Reporting Period: ${monthYearStr}
+            Period: ${period}
           </div>
         </td>
       </tr>
@@ -515,53 +488,52 @@ export function generateAdminExecutiveReportPDF(rawIncidents: any[], rawMechanic
     <div class="meta-grid">
       <div>
         <div class="meta-item">
-          <div class="meta-label">Total Reported Incidents</div>
-          <div class="meta-value">${totalIncidents} Total Requests</div>
+          <div class="meta-label">Requests</div>
+          <div class="meta-value">${requests.length}</div>
         </div>
         <div class="meta-item" style="margin-top: 8px;">
-          <div class="meta-label">Successful Resolution Rate</div>
+          <div class="meta-label">Finished / cancelled</div>
           <div class="meta-value" style="color: #10b981;">
-            ${totalIncidents > 0 ? ((resolvedIncidents.length / totalIncidents) * 100).toFixed(1) : '100'}% (${resolvedIncidents.length} Resolved)
+            ${finished.length} finished, ${cancelled} cancelled
           </div>
         </div>
       </div>
       <div>
         <div class="meta-item">
-          <div class="meta-label">Total Platform Revenue (Gross)</div>
-          <div class="meta-value" style="font-size: 14px;">${formatLKR(totalGrossRevenue)}</div>
+          <div class="meta-label">Paid by drivers</div>
+          <div class="meta-value" style="font-size: 14px;">${formatLKR(totalBilled)}</div>
         </div>
         <div class="meta-item" style="margin-top: 8px;">
-          <div class="meta-label">Net Platform Commission Earned</div>
-          <div class="meta-value" style="color: #059669; font-size: 14px; font-weight: 900;">${formatLKR(totalPlatformFees)}</div>
+          <div class="meta-label">Platform fees earned</div>
+          <div class="meta-value" style="color: #059669; font-size: 14px; font-weight: 900;">${formatLKR(platformFees)}</div>
         </div>
       </div>
     </div>
 
     <h3 style="font-size: 13px; font-weight: 800; text-transform: uppercase; color: #0f172a; margin-top: 24px; margin-bottom: 8px;">
-      Verified Partner Garages Overview (${mechanics.length} Registered)
+      Garages (${garages.length})
     </h3>
     <table class="data-table">
       <thead>
         <tr>
-          <th>Garage / Business Name</th>
-          <th>City / Region</th>
-          <th>Service Tier</th>
+          <th>Garage</th>
+          <th>Region</th>
+          <th>Plan</th>
           <th>Status</th>
-          <th style="text-align: right;">Completed Dispatches</th>
+          <th style="text-align: right;">Finished jobs</th>
         </tr>
       </thead>
       <tbody>
-        ${mechanics
-          .slice(0, 10)
+        ${garages
           .map(
             (m) => `
           <tr>
             <td><strong>${m.businessName || m.name}</strong></td>
             <td>${m.city}</td>
-            <td><span style="font-weight: 700; color: #2563eb;">${normalizeTierName(m.tier)}</span></td>
-            <td><span style="color: #10b981; font-weight: 700;">${m.status}</span></td>
+            <td><span style="font-weight: 700; color: #2563eb;">${m.tier}</span></td>
+            <td>${m.status}</td>
             <td style="text-align: right; font-weight: 700;">
-              ${incidents.filter((i) => String(i.mechanicId) === String(m.id) && i.status === 'Resolved').length} Jobs
+              ${finishedBy(m.id)}
             </td>
           </tr>
         `
@@ -571,9 +543,9 @@ export function generateAdminExecutiveReportPDF(rawIncidents: any[], rawMechanic
     </table>
 
     <div class="footer-note">
-      Confidential Executive Document &copy; ${new Date().getFullYear()} RouteRescue LK Systems. Exported by Super Admin.
+      Made with RouteRescue LK on ${new Date().toLocaleDateString('en-LK')}.
     </div>
   `;
 
-  printHtmlToPdf(`RouteRescue_Platform_Executive_Report_${monthYearStr}`, html);
+  printHtmlToPdf(`RouteRescue admin report - ${period}`, html);
 }

@@ -20,7 +20,7 @@ export function MonthlyIncidentTrendChart({ incidents }: MonthlyIncidentTrendCha
       }).length
   );
 
-  const maxVal = Math.max(...displayCounts, 10);
+  const maxVal = Math.max(...displayCounts, 4);
   const chartHeight = 140;
   const chartWidth = 320;
   const padding = 20;
@@ -40,14 +40,14 @@ export function MonthlyIncidentTrendChart({ incidents }: MonthlyIncidentTrendCha
     : '';
 
   return (
-    <div className="w-full bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between">
+    <div className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between">
       <div className="flex items-center justify-between mb-2">
         <div>
-          <h4 className="text-xs font-bold text-slate-200">Monthly Incident Volume</h4>
-          <p className="text-[10px] text-slate-400">Total breakdown dispatch requests per month</p>
+          <h4 className="text-base font-bold text-slate-100">Requests per month</h4>
+          <p className="text-sm text-slate-400">Last 6 months</p>
         </div>
         <span className="text-xs font-black text-amber-400 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
-          {incidents.length} Total Requests
+          {displayCounts.reduce((a, b) => a + b, 0)} requests
         </span>
       </div>
 
@@ -73,12 +73,12 @@ export function MonthlyIncidentTrendChart({ incidents }: MonthlyIncidentTrendCha
 
           {/* Data Points */}
           {points.map((pt, idx) => (
-            <g key={idx} className="group cursor-pointer">
-              <circle cx={pt.x} cy={pt.y} r="4" className="fill-amber-400 stroke-slate-900 stroke-2 group-hover:r-6 transition-all" />
+            <g key={idx}>
+              <circle cx={pt.x} cy={pt.y} r="4" className="fill-amber-400 stroke-slate-900 stroke-2" />
               <text x={pt.x} y={chartHeight - 4} textAnchor="middle" className="text-[9px] fill-slate-400 font-semibold">
                 {pt.month}
               </text>
-              <text x={pt.x} y={pt.y - 8} textAnchor="middle" className="text-[9px] fill-amber-300 font-extrabold opacity-0 group-hover:opacity-100 transition-opacity">
+              <text x={pt.x} y={pt.y - 8} textAnchor="middle" className="text-[9px] fill-amber-300 font-extrabold ">
                 {pt.val}
               </text>
             </g>
@@ -104,24 +104,21 @@ export function CategoryDistributionChart({ incidents }: CategoryDistributionCha
   const categoryList = Object.entries(categories).sort((a, b) => b[1] - a[1]);
   const total = incidents.length || 1;
 
-  const COLORS = ['#f59e0b', '#10b981', '#06b6d4', '#ec4899', '#8b5cf6', '#64748b'];
-
   return (
-    <div className="w-full bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between">
+    <div className="w-full bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
       <div className="mb-3">
-        <h4 className="text-xs font-bold text-slate-200">Incident Category Breakdown</h4>
-        <p className="text-[10px] text-slate-400">Distribution of roadside failure types</p>
+        <h4 className="text-base font-bold text-slate-100">Types of breakdown</h4>
+        <p className="text-sm text-slate-400">All requests</p>
       </div>
 
-      <div className="space-y-2.5">
-        {categoryList.slice(0, 5).map(([name, count], i) => {
+      <div className="space-y-3">
+        {categoryList.length === 0 && <p className="text-sm text-slate-400">No requests yet.</p>}
+        {categoryList.slice(0, 5).map(([name, count]) => {
           const pct = Math.round((count / total) * 100);
-          const color = COLORS[i % COLORS.length];
           return (
             <div key={name} className="space-y-1">
-              <div className="flex justify-between text-[11px]">
+              <div className="flex justify-between text-sm">
                 <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
                   {name}
                 </span>
                 <span className="font-bold text-slate-400">
@@ -131,7 +128,7 @@ export function CategoryDistributionChart({ incidents }: CategoryDistributionCha
               <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-500"
-                  style={{ width: `${pct}%`, backgroundColor: color }}
+                  style={{ width: `${pct}%`, backgroundColor: '#f59e0b' }}
                 />
               </div>
             </div>

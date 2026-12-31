@@ -2,35 +2,45 @@
 
 import React, { useState } from 'react';
 import { Download, FileText, Search } from 'lucide-react';
-import InvoiceModal from '@/components/InvoiceModal';
-import ReportDialog from '@/components/ReportDialog';
-import { cardClass, secondaryClass } from '@/components/ui';
+import InvoiceModal from './InvoiceModal';
+import ReportDialog from './ReportDialog';
+import { cardClass, secondaryClass } from './ui';
 import type { Mechanic } from '@/utils/store';
-import { garageShare, isClosed, type SecureIncident } from '@/utils/secureApi';
-import { generateGarageReportPDF } from '@/utils/pdfGenerator';
+import { isClosed, type SecureIncident } from '@/utils/secureApi';
 
 const FILTERS = ['All', 'Resolved', 'Cancelled'] as const;
 const LABELS = { All: 'All', Resolved: 'Finished', Cancelled: 'Cancelled' };
 
-export default function HistoryTab({ garage, jobs }: { garage: Mechanic; jobs: SecureIncident[] }) {
+interface RequestHistoryProps {
+  requests: SecureIncident[];
+  amountLabel: string;
+  amount: (request: SecureIncident) => number;
+  // The people line under the problem, for example the driver's name. It can be searched too.
+  people: (request: SecureIncident) => string;
+  cancelledBy: Record<'driver' | 'mechanic' | 'admin', string>;
+  garageOf: (request: SecureIncident) => Mechanic | undefined;
+  onReport: (requests: SecureIncident[], period: string) => void;
+}
+
+export default function RequestHistory({ requests, amountLabel, amount, people, cancelledBy, garageOf, onReport }: RequestHistoryProps) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All');
   const [search, setSearch] = useState('');
   const [invoiceFor, setInvoiceFor] = useState<SecureIncident | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
 
-  const closed = jobs.filter((j) => isClosed(j.status));
+  const closed = requests.filter((j) => isClosed(j.status));
   const finished = closed.filter((j) => j.status === 'Resolved');
   const query = search.trim().toLowerCase();
   const shown = closed.filter(
     (j) =>
       (filter === 'All' || j.status === filter) &&
-      (!query || `${j.id} ${j.category} ${j.driverName} ${j.driverPhone} ${j.assignedEmployee?.name || ''}`.toLowerCase().includes(query))
+      (!query || `${j.id} ${j.category} ${people(j)} ${j.driverPhone} ${j.assignedEmployee?.name || ''}`.toLowerCase().includes(query))
   );
 
   const stats = [
     ['Finished jobs', finished.length.toLocaleString()],
     ['Cancelled', (closed.length - finished.length).toLocaleString()],
-    ['Your earnings', `LKR ${finished.reduce((sum, j) => sum + garageShare(j), 0).toLocaleString()}`],
+    [amountLabel, `LKR ${finished.reduce((sum, j) => sum + amount(j), 0).toLocaleString()}`],
   ];
 
   return (
@@ -57,7 +67,7 @@ export default function HistoryTab({ garage, jobs }: { garage: Mechanic; jobs: S
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search driver, problem or mechanic"
+            placeholder="Search name, phone or problem"
             className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pl-10 pr-3 text-base placeholder:text-slate-500 focus:border-accent-orange focus:outline-none"
           />
         </label>
@@ -89,19 +99,19 @@ export default function HistoryTab({ garage, jobs }: { garage: Mechanic; jobs: S
             <div className="min-w-0 flex-grow basis-56">
               <h3 className="text-base font-semibold">{j.category}</h3>
               <p className="text-sm text-slate-400">
-                {j.driverName} · {new Date(j.timestamp).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short' })}
+                {people(j)} · {new Date(j.timestamp).toLocaleString('en-LK', { dateStyle: 'medium', timeStyle: 'short' })}
               </p>
               {j.assignedEmployee && <p className="text-sm text-slate-400">Mechanic: {j.assignedEmployee.name}</p>}
               {j.status === 'Cancelled' && (
                 <p className="text-sm text-slate-400">
-                  Cancelled by {j.cancelledBy === 'mechanic' ? 'you' : j.cancelledBy === 'driver' ? 'the driver' : 'the admin'}
+                  Cancelled by {cancelledBy[j.cancelledBy || 'admin']}
                   {j.cancellationReason && `: ${j.cancellationReason}`}
                 </p>
               )}
             </div>
             {j.status === 'Resolved' ? (
               <div className="flex items-center gap-4">
-                <strong className="tabular-nums text-emerald-300">LKR {garageShare(j).toLocaleString()}</strong>
+                <strong className="tabular-nums text-emerald-300">LKR {amount(j).toLocaleString()}</strong>
                 <button type="button" onClick={() => setInvoiceFor(j)} className={secondaryClass}><FileText size={16} /> Invoice</button>
               </div>
             ) : (
@@ -111,13 +121,9 @@ export default function HistoryTab({ garage, jobs }: { garage: Mechanic; jobs: S
         ))}
       </ul>
 
-      <InvoiceModal isOpen={!!invoiceFor} onClose={() => setInvoiceFor(null)} incident={invoiceFor} mechanic={garage} />
+      <InvoiceModal isOpen={!!invoiceFor} onClose={() => setInvoiceFor(null)} incident={invoiceFor} mechanic={invoiceFor ? garageOf(invoiceFor) : undefined} />
       {reportOpen && (
-        <ReportDialog
-          requests={jobs}
-          onCreate={(list, period) => generateGarageReportPDF(garage, list, period)}
-          onClose={() => setReportOpen(false)}
-        />
+        <ReportDialog requests={requests} onCreate={onReport} onClose={() => setReportOpen(false)} />
       )}
     </section>
   );

@@ -1,33 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { motion as framerMotion, AnimatePresence } from 'framer-motion';
-import { ShieldAlert, Key, X, Info } from 'lucide-react';
-import { useSharedState, AdminSettings, DEFAULT_ADMIN_SETTINGS } from '@/utils/store';
+import { motion as framerMotion } from 'framer-motion';
+import { ShieldAlert } from 'lucide-react';
 import MechanicRobotChat from '@/components/MechanicRobotChat';
 
 export default function LandingPage() {
   const router = useRouter();
-  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
-  const [passcode, setPasscode] = useState('');
-  const [error, setError] = useState('');
-  const [adminSettings] = useSharedState<AdminSettings>('routerescue_admin_settings', DEFAULT_ADMIN_SETTINGS);
-
-  const handleAdminVerify = (e: React.FormEvent) => {
-    e.preventDefault();
-    const validPasscode = adminSettings?.passcode;
-    if (validPasscode && passcode.trim() === String(validPasscode).trim()) {
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem('admin_verified', 'true');
-      }
-      setIsAdminModalOpen(false);
-      router.push('/admin');
-    } else {
-      setError('Incorrect Administrator passcode. Access Denied.');
-      setPasscode('');
-    }
-  };
 
   return (
     <div className="min-h-screen w-full bg-slate-950 text-slate-100 flex flex-col justify-between px-4 py-8 relative overflow-hidden select-none">
@@ -63,7 +44,7 @@ export default function LandingPage() {
             </span>
           </h1>
           <p className="text-xs text-slate-400 leading-relaxed px-4">
-            Sri Lanka's Intelligent Breakdown Assistance & Road Safety Network. Connecting drivers and mechanics in real-time.
+            Sri Lanka&apos;s Intelligent Breakdown Assistance & Road Safety Network. Connecting drivers and mechanics in real-time.
           </p>
         </framerMotion.div>
       </header>
@@ -126,20 +107,9 @@ export default function LandingPage() {
 
       {/* Footer Passcode Panel */}
       <footer className="text-center mt-6">
-        <framerMotion.button
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 0.8 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-          onClick={() => {
-            setError('');
-            setPasscode('');
-            setIsAdminModalOpen(true);
-          }}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-300 font-semibold uppercase tracking-wider cursor-pointer"
-        >
-          <ShieldAlert size={14} />
-          <span>System Admin Control Panel</span>
-        </framerMotion.button>
+        <Link href="/admin" className="inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-slate-200">
+          <ShieldAlert size={14} /> Admin login
+        </Link>
 
         <p className="text-[10px] text-slate-600 mt-4 leading-normal">
           Designed for Road Safety & Rescue Operations in Sri Lanka.
@@ -147,74 +117,6 @@ export default function LandingPage() {
         </p>
       </footer>
 
-      {/* Passcode Input Modal (Overlay Glassmorphic) */}
-      <AnimatePresence>
-        {isAdminModalOpen && (
-          <>
-            <framerMotion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.6 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsAdminModalOpen(false)}
-              className="fixed inset-0 bg-slate-950 z-[1500]"
-            />
-
-            <framerMotion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[1600] max-w-sm w-[90%] glass-panel-heavy p-6 rounded-2xl shadow-2xl flex flex-col gap-4 border border-slate-800"
-            >
-              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
-                <h4 className="text-sm font-extrabold text-slate-200 flex items-center gap-2">
-                  <Key className="text-accent-orange" size={16} />
-                  <span>Admin Authentication</span>
-                </h4>
-                <button
-                  onClick={() => setIsAdminModalOpen(false)}
-                  className="text-slate-500 hover:text-slate-300 cursor-pointer"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              {error && (
-                <div className="text-[10px] bg-red-950/30 border border-red-500/20 text-red-400 p-2.5 rounded-xl font-semibold leading-normal">
-                  {error}
-                </div>
-              )}
-
-              <form onSubmit={handleAdminVerify} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] text-slate-500 uppercase font-bold tracking-wider">Passcode Key</label>
-                  <input
-                    type="password"
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                    placeholder="Enter admin passcode"
-                    autoFocus
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-200 focus:outline-none focus:border-accent-orange transition-all tracking-wider text-center"
-                  />
-                </div>
-
-                <div className="bg-slate-900/50 p-2.5 rounded-xl border border-slate-850 flex items-start gap-2">
-                  <Info size={14} className="text-slate-500 shrink-0 mt-0.5" />
-                  <p className="text-[9px] leading-normal text-slate-500">
-                    Use passcode <code className="text-amber-500 font-semibold">1234</code> to enter. Admin panel oversees subscriber credentials and platform maps.
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 px-4 rounded-xl bg-accent-orange hover:bg-orange-600 text-slate-950 font-bold text-xs border border-orange-400 transition-all active:scale-[0.97] cursor-pointer"
-                >
-                  Unlock Admin Panel
-                </button>
-              </form>
-            </framerMotion.div>
-          </>
-        )}
-      </AnimatePresence>
       <MechanicRobotChat userRole="driver" />
     </div>
   );

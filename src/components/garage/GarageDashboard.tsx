@@ -3,6 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, History, Hourglass, LogOut, Power, Settings, ShieldX, Star, Users, Wrench } from 'lucide-react';
+import RequestHistory from '@/components/RequestHistory';
+import TabNav from '@/components/TabNav';
 import { Message, cardClass, primaryClass, secondaryClass } from '@/components/ui';
 import type { Mechanic } from '@/utils/store';
 import {
@@ -10,14 +12,15 @@ import {
   fetchRequests,
   fetchReviews,
   friendlyError,
+  garageShare,
   isClosed,
   setMyGarageOpen,
   signOut,
   useLiveData,
   type SecureIncident,
 } from '@/utils/secureApi';
+import { generateGarageReportPDF } from '@/utils/pdfGenerator';
 import { playBeep, unlockSound } from '@/utils/sound';
-import HistoryTab from './HistoryTab';
 import JobsTab from './JobsTab';
 import ReviewsTab from './ReviewsTab';
 import SettingsTab from './SettingsTab';
@@ -164,35 +167,23 @@ export default function GarageDashboard() {
         </div>
       </header>
 
-      <nav
-        aria-label="Garage"
-        className="fixed inset-x-0 bottom-0 z-50 border-t border-slate-800 bg-slate-950 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 sm:static sm:mx-auto sm:max-w-6xl sm:border-0 sm:px-6 sm:pt-5"
-      >
-        <div className="flex gap-1 sm:gap-2">
-          {TABS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={tab === id ? 'page' : undefined}
-              onClick={() => setTab(id)}
-              className={`relative flex min-h-12 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-semibold transition sm:flex-none sm:flex-row sm:gap-2 sm:px-4 sm:text-sm ${
-                tab === id ? 'bg-accent-orange/15 text-accent-orange' : 'text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              <Icon size={18} /> {label}
-              {id === 'jobs' && waiting > 0 && (
-                <span className="absolute right-1/4 top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-accent-orange px-1 text-xs font-bold text-slate-950 sm:static">{waiting}</span>
-              )}
-            </button>
-          ))}
-        </div>
-      </nav>
+      <TabNav label="Garage" tabs={TABS} current={tab} onSelect={setTab} badges={{ jobs: waiting }} />
 
       <main className="mx-auto max-w-6xl space-y-5 px-4 pt-5 sm:px-6">
         {problem && <Message kind="error">{problem}</Message>}
         {tab === 'jobs' && <JobsTab garage={garage} jobs={requests.data} loaded={requests.loaded} onChanged={refresh} />}
         {tab === 'staff' && <StaffTab staff={garage.employees} onChanged={mine.reload} />}
-        {tab === 'history' && <HistoryTab garage={garage} jobs={requests.data} />}
+        {tab === 'history' && (
+          <RequestHistory
+            requests={requests.data}
+            amountLabel="Your earnings"
+            amount={garageShare}
+            people={(r) => r.driverName || 'Driver'}
+            cancelledBy={{ driver: 'the driver', mechanic: 'you', admin: 'the admin' }}
+            garageOf={() => garage}
+            onReport={(list, period) => generateGarageReportPDF(garage, list, period)}
+          />
+        )}
         {tab === 'reviews' && <ReviewsTab reviews={reviews.data.filter((r) => r.mechanicId === garage.id)} jobs={requests.data} />}
         {tab === 'settings' && <SettingsTab garage={garage} onChanged={mine.reload} />}
       </main>

@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
-import { getCancelledIncidentIds, getTierColorScheme, type TierColorScheme } from '../utils/store';
+import { getTierColorScheme, type TierColorScheme } from '../utils/store';
 
 export { type TierColorScheme, getTierColorScheme };
 
@@ -191,10 +191,10 @@ export default function MapInner({
   const effectiveCenter = mapCenter || userLocation;
 
   // Active hazards filtering
-  const activeIncidents = useMemo(() => {
-    const cancelledIds = getCancelledIncidentIds();
-    return incidents.filter((i) => i.status !== 'Cancelled' && i.status !== 'Resolved' && !cancelledIds.has(String(i.id)));
-  }, [incidents]);
+  const activeIncidents = useMemo(
+    () => incidents.filter((i) => i.status !== 'Cancelled' && i.status !== 'Resolved'),
+    [incidents]
+  );
 
   const reportMarkerHandlers = useMemo(
     () => ({
