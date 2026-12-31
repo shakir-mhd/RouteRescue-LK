@@ -63,7 +63,7 @@ export default function GarageLocationPickerInner({ location, onLocationChange }
   );
 
   return (
-    <div className="relative w-full h-48 rounded-2xl overflow-hidden border border-slate-800 shadow-inner select-none">
+    <div className="relative w-full h-56 rounded-2xl overflow-hidden border border-slate-800 shadow-inner select-none">
       <MapContainer
         center={location}
         zoom={14}
@@ -89,18 +89,13 @@ export default function GarageLocationPickerInner({ location, onLocationChange }
         >
           <Popup>
             <div className="text-xs p-1 text-slate-200">
-              <span className="font-bold text-emerald-400">🛠️ Garage Workshop Pin</span>
+              <span className="font-bold text-emerald-400">Your workshop</span>
               <br />
               <span className="text-[10px] text-slate-400">Drag pin or click map to set location</span>
             </div>
           </Popup>
         </Marker>
       </MapContainer>
-
-      {/* Floating Instruction Badge */}
-      <div className="absolute top-2 left-2 z-20 bg-slate-950/80 backdrop-blur-md border border-slate-800 px-2.5 py-1 rounded-lg text-[10px] text-emerald-400 font-bold flex items-center gap-1.5 shadow-md">
-        <span>📍 Click or Drag Pin on Map</span>
-      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { normalizeTierName } from './store';
-import { priceLines } from './secureApi';
+import { normalizeTierName, type Mechanic } from './store';
+import { garageShare, priceLines, type SecureIncident } from './secureApi';
 
 // Helper to format currency LKR
 function formatLKR(amount: number): string {
@@ -347,32 +347,11 @@ export function generateIncidentInvoicePDF(rawIncident: any, rawMechanic?: any) 
 /**
  * 2. Generate Garage / Mechanic Monthly Operations & Earnings PDF Report
  */
-export function generateGarageMonthlyReportPDF(rawMechanic: any, rawIncidents: any[], monthYearStr: string) {
+export function generateGarageReportPDF(rawMechanic: Mechanic, rawJobs: SecureIncident[], period: string) {
   const mechanic = safe(rawMechanic);
-  const incidents = safe(rawIncidents);
-  const completedJobs = incidents.filter((i) => {
-    if (String(i.mechanicId) !== String(mechanic.id) || i.status !== 'Resolved') return false;
-    if (!monthYearStr || monthYearStr === 'All') return true;
-
-    try {
-      const dateObj = new Date(i.timestamp || Date.now());
-      if (isNaN(dateObj.getTime())) return true;
-
-      const formattedMonthLK = dateObj.toLocaleString('en-LK', { month: 'long', year: 'numeric' });
-      const formattedMonthUS = dateObj.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-
-      return (
-        formattedMonthLK.toLowerCase().trim() === monthYearStr.toLowerCase().trim() ||
-        formattedMonthUS.toLowerCase().trim() === monthYearStr.toLowerCase().trim()
-      );
-    } catch (e) {
-      return true;
-    }
-  });
-
-  const totalGross = completedJobs.reduce((sum, i) => sum + (Number(i.baseTariff) || 1000) + Math.round((Number(i.distanceKm) || 0) * 150), 0);
-  const platformFeeDeduction = Math.round(totalGross * 0.08); // 8% platform commission
-  const netEarnings = totalGross - platformFeeDeduction;
+  const completedJobs = safe(rawJobs).filter((job) => job.status === 'Resolved');
+  const totalBilled = completedJobs.reduce((sum, job) => sum + job.baseTariff, 0);
+  const netEarnings = completedJobs.reduce((sum, job) => sum + garageShare(job), 0);
 
   const html = `
     <table class="header-table">
@@ -382,15 +361,15 @@ export function generateGarageMonthlyReportPDF(rawMechanic: any, rawIncidents: a
         </td>
         <td style="vertical-align: top; padding-left: 12px;">
           <div class="brand-title">RouteRescue LK</div>
-          <div class="brand-subtitle">Garage Partner Monthly Performance & Earnings Report</div>
+          <div class="brand-subtitle">Garage earnings report</div>
           <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
-            Partner Garage: <strong>${mechanic.businessName || mechanic.name}</strong> (${mechanic.city}) | Tier: <strong>${normalizeTierName(mechanic.tier)}</strong>
+            Garage: <strong>${mechanic.businessName || mechanic.name}</strong> (${mechanic.city}) | Plan: <strong>${mechanic.tier}</strong>
           </div>
         </td>
         <td style="text-align: right; vertical-align: top;">
           <div class="doc-badge" style="background: #2563eb;">GARAGE REPORT</div>
           <div style="font-size: 11px; font-weight: 700; color: #475569; margin-top: 6px;">
-            Period: ${monthYearStr}
+            Period: ${period}
           </div>
         </td>
       </tr>
@@ -409,11 +388,11 @@ export function generateGarageMonthlyReportPDF(rawMechanic: any, rawIncidents: a
       </div>
       <div>
         <div class="meta-item">
-          <div class="meta-label">Total Completed Dispatches</div>
-          <div class="meta-value" style="color: #10b981;">${completedJobs.length} Jobs Completed</div>
+          <div class="meta-label">Finished jobs</div>
+          <div class="meta-value" style="color: #10b981;">${completedJobs.length} jobs</div>
         </div>
         <div class="meta-item" style="margin-top: 8px;">
-          <div class="meta-label">Net Payable Revenue</div>
+          <div class="meta-label">Garage earnings</div>
           <div class="meta-value" style="color: #ff5722; font-size: 14px;">${formatLKR(netEarnings)}</div>
         </div>
       </div>
@@ -422,12 +401,12 @@ export function generateGarageMonthlyReportPDF(rawMechanic: any, rawIncidents: a
     <table class="data-table">
       <thead>
         <tr>
-          <th>Incident ID</th>
+          <th>Invoice</th>
           <th>Date / Time</th>
           <th>Category</th>
-          <th>Client Name</th>
+          <th>Driver</th>
           <th>Distance</th>
-          <th style="text-align: right;">Gross Fee (LKR)</th>
+          <th style="text-align: right;">Total</th>
         </tr>
       </thead>
       <tbody>
@@ -442,37 +421,37 @@ export function generateGarageMonthlyReportPDF(rawMechanic: any, rawIncidents: a
             <td><span style="font-weight: 700; color: #ff5722;">${job.category}</span></td>
             <td>${job.driverName || 'Motorist Client'}</td>
             <td>${job.distanceKm || 0} km</td>
-            <td style="text-align: right; font-weight: 700;">${formatLKR((Number(job.baseTariff) || 1000) + Math.round((Number(job.distanceKm) || 0) * 150))}</td>
+            <td style="text-align: right; font-weight: 700;">${formatLKR(job.baseTariff)}</td>
           </tr>
         `
                 )
                 .join('')
-            : `<tr><td colspan="6" style="text-align: center; color: #94a3b8; padding: 20px;">No completed repair jobs recorded for this billing cycle.</td></tr>`
+            : `<tr><td colspan="6" style="text-align: center; color: #94a3b8; padding: 20px;">No finished jobs in this period.</td></tr>`
         }
       </tbody>
     </table>
 
     <div class="total-box">
       <div class="total-row">
-        <span>Total Gross Repairs:</span>
-        <span>${formatLKR(totalGross)}</span>
+        <span>Paid by drivers:</span>
+        <span>${formatLKR(totalBilled)}</span>
       </div>
       <div class="total-row">
-        <span>Platform Commission (8%):</span>
-        <span style="color: #ef4444;">-${formatLKR(platformFeeDeduction)}</span>
+        <span>Platform fees:</span>
+        <span style="color: #ef4444;">-${formatLKR(totalBilled - netEarnings)}</span>
       </div>
       <div class="total-row grand">
-        <span>NET GARAGE EARNINGS:</span>
+        <span>GARAGE EARNINGS:</span>
         <span>${formatLKR(netEarnings)}</span>
       </div>
     </div>
 
     <div class="footer-note">
-      RouteRescue LK Financial System &copy; ${new Date().getFullYear()}. Confirmed and generated for ${mechanic.businessName || mechanic.name}.
+      Made with RouteRescue LK on ${new Date().toLocaleDateString('en-LK')}.
     </div>
   `;
 
-  printHtmlToPdf(`RouteRescue_Monthly_Report_${mechanic.name.replace(/\s+/g, '_')}_${monthYearStr}`, html);
+  printHtmlToPdf(`RouteRescue report - ${mechanic.businessName} - ${period}`, html);
 }
 
 /**

@@ -54,6 +54,13 @@ export function priceLines(request: Incident & Partial<SecureIncident>) {
   };
 }
 
+// What the garage earns: the total without the platform fee
+export const garageShare = (r: Incident & Partial<SecureIncident>) => r.baseTariff - (r.platformFee ?? 0);
+
+export const isValidNic = (nic: string) => /^([0-9]{9}[vVxX]|[0-9]{12})$/.test(nic.trim());
+
+export const inSriLanka = (lat: number, lng: number) => lat >= 5.5 && lat <= 10.2 && lng >= 79.3 && lng <= 82.2;
+
 export const isClosed = (status: Incident['status']) => status === 'Resolved' || status === 'Cancelled';
 
 // Saves every Sri Lankan number the same way: 077 123 4567, 771234567 and +94771234567 become +94771234567
@@ -420,6 +427,16 @@ export async function addStaff(input: Omit<Employee, 'id'>): Promise<Employee> {
   return toEmployee(row);
 }
 
+export async function updateStaff(staffId: string, input: Omit<Employee, 'id'>): Promise<void> {
+  mustChange(
+    await supabase
+      .from('garage_staff')
+      .update({ name: input.name.trim(), phone: normalizePhone(input.phone), role: input.role })
+      .eq('id', staffId)
+      .select()
+  );
+}
+
 export async function deleteStaff(staffId: string): Promise<void> {
   mustChange(await supabase.from('garage_staff').delete().eq('id', staffId).select());
 }
@@ -552,8 +569,8 @@ export function useAccount() {
   return { account, loading, refresh };
 }
 
-// Loads data now and again every few seconds while the tab is visible
-export function useLiveData<T>(load: () => Promise<T>, initial: T, enabled = true, everyMs = 5000) {
+// Loads data now and again every few seconds. It rests while the tab is hidden, unless evenWhenHidden is true
+export function useLiveData<T>(load: () => Promise<T>, initial: T, enabled = true, everyMs = 5000, evenWhenHidden = false) {
   const [data, setData] = useState<T>(initial);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -582,14 +599,14 @@ export function useLiveData<T>(load: () => Promise<T>, initial: T, enabled = tru
     if (!enabled) return;
     const first = setTimeout(reload, 0);
     const timer = setInterval(() => {
-      if (!document.hidden) reload();
+      if (evenWhenHidden || !document.hidden) reload();
     }, everyMs);
     return () => {
       clearTimeout(first);
       clearInterval(timer);
       latest.current++; // ignore answers that arrive after leaving
     };
-  }, [enabled, everyMs, reload]);
+  }, [enabled, everyMs, evenWhenHidden, reload]);
 
   return { data, error, loaded, reload };
 }

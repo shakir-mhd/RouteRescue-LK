@@ -211,7 +211,7 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
   return (
     <>
       {/* FLOATING ANIMATED ROBOT BUTTON */}
-      <div className={`fixed right-5 sm:bottom-6 ${userRole === 'driver' ? 'bottom-40 z-[1050]' : 'bottom-20 z-[99999]'}`}>
+      <div className={`fixed right-5 sm:bottom-6 ${userRole === 'driver' ? 'bottom-40 z-[1050]' : userRole === 'mechanic' ? 'bottom-24 z-[1050]' : 'bottom-20 z-[99999]'}`}>
         <motion.button
           onClick={() => setIsOpen(!isOpen)}
           initial={{ scale: 0, opacity: 0 }}

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { LocateFixed, ShieldAlert, Volume2, VolumeX } from 'lucide-react';
 import { calculateDistanceKm, type Incident, type Mechanic } from '../utils/store';
 import type { RoadHazard } from '../utils/secureApi';
+import { playBeep, unlockSound } from '../utils/sound';
 
 const HAZARD_KM = 2;
 
@@ -28,18 +29,6 @@ const MapInner = dynamic(() => import('./MapInner'), {
   ),
 });
 
-function playBeep(ctx: AudioContext) {
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.value = 880;
-  gain.gain.setValueAtTime(0.15, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + 0.4);
-}
-
 export default function MapDashboard({
   gpsLocation,
   mapCenter,
@@ -53,20 +42,17 @@ export default function MapDashboard({
   zoom,
 }: MapDashboardProps) {
   const [soundOn, setSoundOn] = useState(false);
-  const audioRef = useRef<AudioContext | null>(null);
 
   const nearHazard =
     !!gpsLocation && hazards.some((h) => calculateDistanceKm(gpsLocation[0], gpsLocation[1], h.lat, h.lng) <= HAZARD_KM);
 
   // One beep when the driver enters a hazard area, not again and again
   useEffect(() => {
-    if (nearHazard && soundOn && audioRef.current) playBeep(audioRef.current);
+    if (nearHazard && soundOn) playBeep();
   }, [nearHazard, soundOn]);
 
   const toggleSound = () => {
-    // Browsers only allow sound after a tap, so it is prepared here
-    audioRef.current ??= new AudioContext();
-    audioRef.current.resume();
+    unlockSound();
     setSoundOn((on) => !on);
   };
 

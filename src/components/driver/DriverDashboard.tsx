@@ -21,6 +21,7 @@ import {
   fetchRoadHazards,
   fetchSettings,
   friendlyError,
+  inSriLanka,
   isClosed,
   signOut,
   updateRequestStatus,
@@ -32,8 +33,6 @@ import {
 type Coords = [number, number];
 const DISMISSED_KEY = 'routerescue_seen_requests';
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const inSriLanka = ([lat, lng]: Coords) => lat >= 5.5 && lat <= 10.2 && lng >= 79.3 && lng <= 82.2;
 
 const nearestRegion = (at: Coords) =>
   SRI_LANKA_REGIONS.reduce((best, r) =>
@@ -89,7 +88,7 @@ export default function DriverDashboard() {
       ({ coords }) => {
         const at: Coords = [coords.latitude, coords.longitude];
         lastFix.current = at;
-        if (!inSriLanka(at)) return;
+        if (!inSriLanka(...at)) return;
         setGps(at);
         if (!centredOnGps.current) {
           centredOnGps.current = true;
@@ -105,7 +104,7 @@ export default function DriverDashboard() {
   }, []);
 
   const showLocation = (at: Coords) => {
-    if (!inSriLanka(at)) return setNotice('You seem to be outside Sri Lanka. Choose a region at the top to look around.');
+    if (!inSriLanka(...at)) return setNotice('You seem to be outside Sri Lanka. Choose a region at the top to look around.');
     setNotice('');
     setGps(at);
     setRegion(nearestRegion(at));
@@ -321,7 +320,7 @@ export default function DriverDashboard() {
                 <button
                   type="button"
                   onClick={() => {
-                    if (inSriLanka(pin)) setReportStep('form');
+                    if (inSriLanka(...pin)) setReportStep('form');
                     else setNotice('Please place the pin inside Sri Lanka.');
                   }}
                   className="min-h-12 flex-[2] cursor-pointer rounded-xl bg-accent-orange text-sm font-bold text-slate-950 hover:bg-orange-400"

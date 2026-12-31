@@ -8,27 +8,17 @@ interface MonthlyIncidentTrendChartProps {
 }
 
 export function MonthlyIncidentTrendChart({ incidents }: MonthlyIncidentTrendChartProps) {
-  // Aggregate completed/total incidents per month for the current year
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const currentMonthIdx = new Date().getMonth();
-
-  const monthlyCounts = Array(12).fill(0);
-  const monthlyRevenues = Array(12).fill(0);
-
-  (incidents || []).forEach((inc) => {
-    if (!inc.timestamp) return;
-    const d = new Date(inc.timestamp);
-    if (isNaN(d.getTime())) return;
-    const m = d.getMonth();
-    monthlyCounts[m] += 1;
-    if (inc.status === 'Resolved') {
-      monthlyRevenues[m] += Number(inc.baseTariff || 1000);
-    }
-  });
-
-  // Take up to current month (min 6 months view)
-  const displayMonths = months.slice(0, Math.max(6, currentMonthIdx + 1));
-  const displayCounts = monthlyCounts.slice(0, displayMonths.length);
+  // The last 6 months, oldest first
+  const now = new Date();
+  const recent = Array.from({ length: 6 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 5 + i, 1));
+  const displayMonths = recent.map((d) => d.toLocaleString('en-US', { month: 'short' }));
+  const displayCounts = recent.map(
+    (month) =>
+      (incidents || []).filter((inc) => {
+        const d = new Date(inc.timestamp);
+        return d.getFullYear() === month.getFullYear() && d.getMonth() === month.getMonth();
+      }).length
+  );
 
   const maxVal = Math.max(...displayCounts, 10);
   const chartHeight = 140;
