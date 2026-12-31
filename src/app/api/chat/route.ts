@@ -1,7 +1,149 @@
 export const maxDuration = 30;
 export const dynamic = 'force-dynamic';
 
+const MODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'] as const;
+const MODEL_TIMEOUT_MS = 12000;
+
+function getSafetyTipFallback(lastUserMessage: string): string | null {
+  if (/\b(brakes?|braking)\b/i.test(lastUserMessage)) {
+    return (
+      'Rescue AI is busy. Here is a basic safety tip:\n\n' +
+      '🛑 **Brake Safety Guide**:\n' +
+      '• **Slow Down Gently**: Turn on hazard lights and shift to lower gears.\n' +
+      '• **Stop Safely**: Pull over and stop in a safe place off the road.\n' +
+      '• **Do Not Drive Again**: Do not drive again until a mechanic checks the brakes.'
+    );
+  }
+
+  if (/\b(overheat(?:s|ed|ing)?|temp|temperature|smok(?:e|es|ed|ing))\b/i.test(lastUserMessage)) {
+    return (
+      'Rescue AI is busy. Here is a basic safety tip:\n\n' +
+      '🚨 **Engine Overheating Safety Guide**:\n' +
+      '• **Pull Over Safely**: Park on the road shoulder & turn off ignition immediately.\n' +
+      '• **Do NOT Open Radiator Cap**: Boiling coolant under pressure causes severe burns.\n' +
+      '• **Pop Hood From Inside**: Allow engine heat to vent while waiting for your mechanic.'
+    );
+  }
+
+  if (/\b(batter(?:y|ies)|start(?:s|ed|ing)?|dead)\b/i.test(lastUserMessage)) {
+    return (
+      'Rescue AI is busy. Here is a basic safety tip:\n\n' +
+      '🔋 **Battery / Starting Guide**:\n' +
+      '• **Check Terminals**: Ensure clean, tight connection without corrosion.\n' +
+      '• **Jumpstart Caution**: Red (+) to Positive, Black (-) to Ground/Chassis.\n' +
+      '• **Dispatch Assistance**: Tap "Report Breakdown" to dispatch a mobile battery unit.'
+    );
+  }
+
+  if (/\b(tires?|tyres?|flat)\b/i.test(lastUserMessage)) {
+    return (
+      'Rescue AI is busy. Here is a basic safety tip:\n\n' +
+      '🚗 **Flat Tire Emergency Guide**:\n' +
+      '• **Turn On Hazard Lights**: Ensure visibility to oncoming drivers.\n' +
+      '• **Park on Level Ground**: Engage handbrake firmly before jacking vehicle.\n' +
+      '• **Stay Safe**: Stand behind guardrails if on a high-speed road.'
+    );
+  }
+
+  return null;
+}
+
+function buildFallbackResponse(lastUserMessage: string): Response {
+  const tip = getSafetyTipFallback(lastUserMessage);
+  if (tip) {
+    return new Response(tip, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'X-Rescue-Model': 'fallback',
+      },
+    });
+  }
+
+  return Response.json(
+    { error: 'Rescue AI is busy right now. Please try again.' },
+    { status: 503 }
+  );
+}
+
+async function callGeminiModel(
+  model: string,
+  apiKey: string,
+  systemPrompt: string,
+  contents: Array<{ role: string; parts: Array<{ text: string }> }>
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents,
+        }),
+        signal: controller.signal,
+      }
+    );
+
+    const data = await res.json().catch(() => null);
+
+    if (!res.ok) {
+      console.error('Rescue AI Gemini error:', {
+        model,
+        httpStatus: res.status,
+        googleStatus: data?.error?.status || 'UNKNOWN',
+        googleMessage: data?.error?.message || res.statusText || 'Request failed',
+      });
+      return null;
+    }
+
+    const parts = data?.candidates?.[0]?.content?.parts;
+    const answerText = Array.isArray(parts)
+      ? parts
+          .filter((p: any) => p && !p.thought && typeof p.text === 'string')
+          .map((p: any) => p.text)
+          .join('')
+          .trim()
+      : '';
+
+    if (!answerText) {
+      console.error('Rescue AI Gemini error:', {
+        model,
+        httpStatus: res.status,
+        googleStatus: 'EMPTY_RESPONSE',
+        googleMessage: 'Model returned an empty answer',
+      });
+      return null;
+    }
+
+    return answerText;
+  } catch (err: any) {
+    const isTimeout = err?.name === 'AbortError';
+    console.error('Rescue AI Gemini error:', {
+      model,
+      httpStatus: isTimeout ? 408 : 0,
+      googleStatus: isTimeout ? 'TIMEOUT' : 'FETCH_ERROR',
+      googleMessage: isTimeout
+        ? 'Request timed out after 12 seconds'
+        : err?.message || 'Request failed',
+    });
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export async function POST(req: Request) {
+  let lastUserMessage = '';
+
   try {
     const GEMINI_API_KEY =
       process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GEMINI_API_KEY;
@@ -32,105 +174,47 @@ export async function POST(req: Request) {
         'Keep summaries executive, concise, and under 60 words.';
     }
 
-    const formattedContents = (messages || [])
+    const validMessages = (Array.isArray(messages) ? messages : [])
       .filter((m: any) => m && typeof m.content === 'string' && m.content.trim().length > 0)
-      .map((m: any) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content.trim() }],
-      }));
+      .slice(-10);
 
-    let geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:streamGenerateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: systemPrompt }] },
-          contents: formattedContents,
-        }),
-      }
-    );
+    const lastUser = [...validMessages].reverse().find((m: any) => m.role !== 'assistant');
+    lastUserMessage = (lastUser?.content || validMessages[validMessages.length - 1]?.content || '')
+      .trim()
+      .slice(0, 1000);
 
-    if (!geminiRes.ok) {
-      const lastMsg = (messages?.[messages.length - 1]?.content || '').toLowerCase();
-      let fallbackText =
-        'Hello! I am Rescue AI, your RouteRescue LK roadside assistant. How can I help you on the road today?';
+    const formattedContents = validMessages.map((m: any) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content.trim().slice(0, 1000) }],
+    }));
 
-      if (lastMsg.includes('overheat') || lastMsg.includes('temp') || lastMsg.includes('smoke')) {
-        fallbackText =
-          '🚨 **Engine Overheating Safety Guide**:\n' +
-          '• **Pull Over Safely**: Park on the road shoulder & turn off ignition immediately.\n' +
-          '• **Do NOT Open Radiator Cap**: Boiling coolant under pressure causes severe burns.\n' +
-          '• **Pop Hood From Inside**: Allow engine heat to vent while waiting for your mechanic.';
-      } else if (lastMsg.includes('tire') || lastMsg.includes('tyre') || lastMsg.includes('flat')) {
-        fallbackText =
-          '🚗 **Flat Tire Emergency Guide**:\n' +
-          '• **Turn On Hazard Lights**: Ensure visibility to oncoming drivers.\n' +
-          '• **Park on Level Ground**: Engage handbrake firmly before jacking vehicle.\n' +
-          '• **Stay Safe**: Stand behind guardrails if on a high-speed road.';
-      } else if (lastMsg.includes('battery') || lastMsg.includes('start') || lastMsg.includes('dead')) {
-        fallbackText =
-          '🔋 **Battery / Starting Guide**:\n' +
-          '• **Check Terminals**: Ensure clean, tight connection without corrosion.\n' +
-          '• **Jumpstart Caution**: Red (+) to Positive, Black (-) to Ground/Chassis.\n' +
-          '• **Dispatch Assistance**: Tap "Report Breakdown" to dispatch a mobile battery unit.';
-      }
-
-      return new Response(fallbackText, {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-        },
-      });
+    if (formattedContents.length === 0) {
+      return buildFallbackResponse('');
     }
 
-    const encoder = new TextEncoder();
-    const decoder = new TextDecoder();
-    let streamBuffer = '';
-    let fullOutput = '';
+    for (const model of MODELS) {
+      const answerText = await callGeminiModel(
+        model,
+        GEMINI_API_KEY,
+        systemPrompt,
+        formattedContents
+      );
 
-    const transformStream = new TransformStream({
-      transform(chunk, controller) {
-        streamBuffer += decoder.decode(chunk, { stream: true });
-        const matches = [...streamBuffer.matchAll(/"text":\s*"((?:[^"\\]|\\.)*)"/g)];
-        for (const m of matches) {
-          try {
-            const parsed = JSON.parse(`"${m[1]}"`);
-            if (parsed && !fullOutput.includes(parsed)) {
-              fullOutput += parsed;
-              controller.enqueue(encoder.encode(parsed));
-            }
-          } catch (e) {}
-        }
-      },
-    });
-
-    if (geminiRes.body) {
-      return new Response(geminiRes.body.pipeThrough(transformStream), {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/plain; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-        },
-      });
+      if (answerText) {
+        return new Response(answerText, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Rescue-Model': model,
+          },
+        });
+      }
     }
 
-    return new Response(
-      'Hello! I am Rescue AI, your RouteRescue LK assistant. How can I help you today?',
-      {
-        status: 200,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      }
-    );
+    return buildFallbackResponse(lastUserMessage);
   } catch (err: any) {
-    console.error('Rescue AI Route Error:', err);
-    return new Response(
-      'Hello! I am Rescue AI, your RouteRescue LK assistant. How can I help you today?',
-      {
-        status: 200,
-        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      }
-    );
+    console.error('Rescue AI Route Error:', err?.message || 'Unexpected error');
+    return buildFallbackResponse(lastUserMessage);
   }
 }

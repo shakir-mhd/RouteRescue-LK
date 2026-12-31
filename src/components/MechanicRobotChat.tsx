@@ -35,19 +35,7 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
     }
   }, [messages, isOpen, isLoading]);
 
-  const handleSend = async (textToSend?: string) => {
-    const textToSubmit = textToSend !== undefined ? textToSend : inputText;
-    if (!textToSubmit.trim() || isLoading) return;
-
-    const trimmed = textToSubmit.trim();
-    if (textToSend === undefined) {
-      setInputText('');
-    }
-
-    const userMsg: MessageItem = { id: `user-${Date.now()}`, role: 'user', content: trimmed };
-    const validExisting = messages.filter((m) => m.content.trim().length > 0);
-    const updatedMessages = [...validExisting, userMsg];
-    setMessages(updatedMessages);
+  const sendConversation = async (conversation: MessageItem[]) => {
     setIsLoading(true);
     setError(null);
 
@@ -59,7 +47,7 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: updatedMessages.map((m) => ({ role: m.role, content: m.content })),
+          messages: conversation.map((m) => ({ role: m.role, content: m.content })),
           userRole,
         }),
       });
@@ -91,6 +79,20 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
           );
         }
       }
+
+      const trailingText = decoder.decode();
+      if (trailingText) {
+        accumulatedText += trailingText;
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMsgId ? { ...msg, content: accumulatedText } : msg
+          )
+        );
+      }
+
+      if (!accumulatedText.trim()) {
+        throw new Error('No answer arrived. Please try again.');
+      }
     } catch (err: any) {
       console.error('Rescue AI Chat fetch error:', err);
       setError(err.message || 'Failed to connect to Rescue AI');
@@ -98,6 +100,43 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleSend = async (textToSend?: string) => {
+    const textToSubmit = textToSend !== undefined ? textToSend : inputText;
+    if (!textToSubmit.trim() || isLoading) return;
+
+    const trimmed = textToSubmit.trim();
+    if (textToSend === undefined) {
+      setInputText('');
+    }
+
+    const userMsg: MessageItem = { id: `user-${Date.now()}`, role: 'user', content: trimmed };
+    const validExisting = messages.filter((m) => m.content.trim().length > 0);
+    const updatedMessages = [...validExisting, userMsg];
+    setMessages(updatedMessages);
+    await sendConversation(updatedMessages);
+  };
+
+  const handleRetry = async () => {
+    if (isLoading) return;
+    const validExisting = messages.filter((m) => m.content.trim().length > 0);
+    if (validExisting.length === 0) return;
+    await sendConversation(validExisting);
+  };
+
+  const renderFormattedText = (text: string): React.ReactNode => {
+    const parts = text.split(/(\*\*(?:(?!\*\*).)+?\*\*)/g);
+    return parts.map((part, index) => {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        return (
+          <strong key={index} className="font-bold">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      return <React.Fragment key={index}>{part}</React.Fragment>;
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -289,7 +328,7 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
                           : 'bg-slate-900 border border-slate-800 text-slate-200 rounded-tl-none'
                       }`}
                     >
-                      {text}
+                      {renderFormattedText(text)}
                     </div>
 
                     {m.role === 'user' && (
@@ -318,9 +357,19 @@ export default function MechanicRobotChat({ userRole }: MechanicRobotChatProps) 
 
               {/* ERROR ALERT */}
               {error && (
-                <div className="p-3 rounded-2xl bg-red-950/40 border border-red-500/40 text-red-300 text-[11px] flex items-center gap-2">
-                  <AlertCircle size={16} className="text-red-400 shrink-0" />
-                  <span>{error}</span>
+                <div className="p-3 rounded-2xl bg-red-950/40 border border-red-500/40 text-red-300 text-[11px] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle size={16} className="text-red-400 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    disabled={isLoading}
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-red-200 font-semibold transition-colors cursor-pointer disabled:opacity-40"
+                  >
+                    Try again
+                  </button>
                 </div>
               )}
 
